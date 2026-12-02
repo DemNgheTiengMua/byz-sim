@@ -3,7 +3,6 @@ import {
   Activity,
   ArrowLeftRight,
   GitCompare,
-  History,
   Map as MapIcon,
   ShieldAlert,
   Table2,
@@ -20,8 +19,7 @@ const NAV_ITEMS: Array<{ id: ViewId; label: string; icon: React.ReactNode }> = [
   { id: 'map-replay', label: 'Map & Replay', icon: <MapIcon className="h-4 w-4" /> },
   { id: 'matrix', label: 'Matrix', icon: <Table2 className="h-4 w-4" /> },
   { id: 'tradeoffs', label: 'Trade-offs', icon: <GitCompare className="h-4 w-4" /> },
-  { id: 'fault-lab', label: 'Fault Lab', icon: <ShieldAlert className="h-4 w-4" /> },
-  { id: 'audit-log', label: 'Audit Log', icon: <History className="h-4 w-4" /> },
+  { id: 'fault-lab', label: 'Integrity', icon: <ShieldAlert className="h-4 w-4" /> },
 ];
 
 const MODE_MORPH_SPRING = { stiffness: 460, damping: 28, mass: 0.7, type: 'spring' as const };
@@ -30,6 +28,7 @@ export function TopNav() {
   const activeView = useBenchStore((s) => s.activeView);
   const setActiveView = useBenchStore((s) => s.setActiveView);
   const readiness = useBenchStore((s) => s.readiness);
+  const activeFault = useBenchStore((s) => s.activeFault);
   const schemaErrors = useBenchStore((s) => s.schemaErrors);
   const mapMode = useBenchStore((s) => s.mapMode);
   const setMapMode = useBenchStore((s) => s.setMapMode);
@@ -80,6 +79,10 @@ export function TopNav() {
   const newlyUnlocked = unlockState.justUnlocked;
 
   const hasSchemaErrors = schemaErrors.length > 0;
+  const hasAlert = hasSchemaErrors || activeFault !== null;
+  const alertLabel = activeFault
+    ? `Active fault simulation ${activeFault}`
+    : `${schemaErrors.length} schema error(s)`;
   const readyCount = readiness.filter((r) => r.ready).length;
 
   const items: FloatingNavbarItem[] = NAV_ITEMS.map((item) => {
@@ -119,7 +122,7 @@ export function TopNav() {
   const isOnline = mapMode === 'online';
 
   return (
-    <header className="pointer-events-none fixed inset-x-0 top-0 z-50 flex items-center justify-between gap-2.5 px-3.5 py-3 sm:px-5 sm:py-3.5 xl:grid xl:grid-cols-[1fr_auto_1fr]">
+    <header className="pointer-events-none fixed inset-x-0 top-0 z-50 flex flex-wrap items-center justify-between gap-2 bg-gradient-to-b from-background/90 via-background/55 to-transparent px-3.5 pb-4 pt-3 sm:px-5 sm:pt-3.5 xl:grid xl:grid-cols-[1fr_auto_1fr]">
       {/* Brand mark + tactile morphing Online/Offline toggle */}
       <div className="pointer-events-auto flex shrink-0 items-center gap-1.5 rounded-full border border-border/80 bg-card/90 p-1.5 shadow-sm backdrop-blur-md transition-colors hover:border-brand/50 xl:justify-self-start">
         <button
@@ -137,11 +140,11 @@ export function TopNav() {
           <span className="font-display text-sm font-bold tracking-tight text-foreground">
             ByzBench
           </span>
-          {hasSchemaErrors && (
+          {hasAlert && (
             <span
-              aria-label={`${schemaErrors.length} schema error(s)`}
+              aria-label={alertLabel}
               className="h-2 w-2 rounded-full bg-destructive"
-              title={`${schemaErrors.length} schema error(s)`}
+              title={alertLabel}
             />
           )}
         </button>
@@ -198,11 +201,11 @@ export function TopNav() {
         </motion.button>
       </div>
 
-      {/* Center FloatingNavbar (scrolls cleanly on narrow viewports without left-edge clipping) */}
-      <div className="pointer-events-auto min-w-0 max-w-full overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden xl:justify-self-center">
+      {/* Center FloatingNavbar (wraps onto dedicated row below header chrome on narrow screens) */}
+      <div className="pointer-events-auto order-3 flex w-full min-w-0 justify-start overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden md:order-none md:w-auto md:justify-center xl:justify-self-center">
         <FloatingNavbar
           activeId={activeView}
-          className="relative top-0 border-border/80 bg-card/90 shadow-sm transition-colors hover:border-brand/45"
+          className="relative top-0 border-border/80 bg-card/95 shadow-sm transition-colors hover:border-brand/45"
           hideOnScroll={false}
           items={items}
           onActiveChange={(id) => setActiveView(id as ViewId)}

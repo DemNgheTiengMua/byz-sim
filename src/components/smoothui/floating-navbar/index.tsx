@@ -108,10 +108,10 @@ export default function FloatingNavbar({
       }
       aria-label="Primary"
       className={cn(
-        "absolute inset-x-0 z-50 mx-auto flex w-fit items-center gap-1 rounded-full border border-foreground/10 bg-background/90 shadow-lg",
+        "absolute inset-x-0 z-50 mx-auto flex w-fit items-center gap-0.5 rounded-full border border-foreground/10 bg-background/90 shadow-lg sm:gap-1",
         blur && "backdrop-blur-md",
         position === "top" ? "top-4" : "bottom-4",
-        isShrunk ? "px-2.5 py-1.5" : "px-3.5 py-2",
+        isShrunk ? "px-2 py-1 sm:px-2.5 sm:py-1.5" : "px-2 py-1.5 sm:px-3.5 sm:py-2",
         className
       )}
       initial={false}
@@ -125,7 +125,7 @@ export default function FloatingNavbar({
         {items.map((item) => {
           const isActive = item.id === activeId;
           const linkClassName = cn(
-            "relative z-10 flex min-h-10 items-center gap-2 whitespace-nowrap rounded-full px-4 py-2 font-display text-sm font-medium outline-none transition-colors duration-150 focus-visible:ring-2 focus-visible:ring-brand",
+            "relative z-10 flex min-h-9 items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 py-1.5 font-display text-xs font-medium outline-none transition-colors duration-150 focus-visible:ring-2 focus-visible:ring-brand sm:min-h-10 sm:gap-2 sm:px-4 sm:py-2 sm:text-sm",
             isActive
               ? "text-foreground"
               : "text-muted-foreground hover:bg-brand/10 hover:text-foreground"

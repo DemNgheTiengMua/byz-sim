@@ -1,16 +1,13 @@
-import { Fragment, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 import {
   AlertTriangle,
-  ArrowUpRight,
   GitCompare,
-  History,
   Loader2,
   Map as MapIcon,
   PanelRightOpen,
   ShieldAlert,
   Table2,
 } from 'lucide-react';
-import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import {
   extractFilesFromDataTransfer,
@@ -20,13 +17,13 @@ import type { ViewId, ViewReadiness } from '@/core/types';
 import { cn } from '@/lib/utils';
 import { useBenchStore } from '@/store/useBenchStore';
 import { FolderDropUpload } from './FolderDropUpload';
+import { LinearUploadChecklist } from './LinearUploadChecklist';
 
 const VIEW_ICONS: Record<ViewId, React.ReactNode> = {
   'map-replay': <MapIcon className="h-6 w-6" />,
   matrix: <Table2 className="h-6 w-6" />,
   tradeoffs: <GitCompare className="h-6 w-6" />,
   'fault-lab': <ShieldAlert className="h-6 w-6" />,
-  'audit-log': <History className="h-6 w-6" />,
 };
 
 interface EmptyViewStateProps {
@@ -36,13 +33,11 @@ interface EmptyViewStateProps {
 
 export function EmptyViewState({ readiness, description }: EmptyViewStateProps) {
   const openDataDrawer = useBenchStore((s) => s.openDataDrawer);
-  const setActiveView = useBenchStore((s) => s.setActiveView);
   const ingestFiles = useBenchStore((s) => s.ingestFiles);
   const isIngesting = useBenchStore((s) => s.isIngesting);
   const uploadResetKey = useBenchStore((s) => s.uploadResetKey);
   const schemaErrors = useBenchStore((s) => s.schemaErrors);
 
-  const pendingCount = readiness.missingRequiredFiles.length + readiness.missingAnyOfFiles.length;
   const [isCardDragOver, setIsCardDragOver] = useState(false);
   const dragDepthRef = useRef(0);
 
@@ -117,7 +112,7 @@ export function EmptyViewState({ readiness, description }: EmptyViewStateProps) 
                   Release to verify benchmark files
                 </p>
               ) : (
-                <p className="text-sm text-muted-foreground">Waiting for required benchmark inputs</p>
+                <p className="text-sm text-muted-foreground">Upload datasets below to unlock this view</p>
               )}
             </div>
           </div>
@@ -134,81 +129,23 @@ export function EmptyViewState({ readiness, description }: EmptyViewStateProps) 
           </Button>
         </div>
 
-        <p className="mb-5 text-sm leading-relaxed text-muted-foreground sm:text-base">{description}</p>
+        <p className="mb-5 text-pretty text-sm leading-relaxed text-muted-foreground sm:text-base">{description}</p>
 
-        <div className="mb-5 grid grid-cols-1 gap-4 border-y border-border/80 py-4 sm:grid-cols-[1.25fr_1fr] sm:gap-6">
-          <div className="min-w-0 space-y-2.5">
-            <div className="flex items-center justify-between gap-2">
-              <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-                Required benchmark input(s)
-              </p>
-              <span className="font-mono text-xs font-medium text-muted-foreground tabular-nums">
-                {pendingCount} missing
-              </span>
-            </div>
-            <div className="flex flex-wrap items-center gap-2">
-              {readiness.missingRequiredFiles.map((fileName) => (
-                <Badge
-                  key={fileName}
-                  className="h-auto max-w-full whitespace-normal break-all border-border bg-background/85 px-2.5 py-1 font-mono text-[13px] text-foreground/90"
-                  variant="outline"
-                >
-                  {fileName}
-                </Badge>
-              ))}
-              {readiness.missingAnyOfFiles.map((fileName, idx) => (
-                <Fragment key={fileName}>
-                  {idx > 0 && (
-                    <span className="px-0.5 text-xs font-medium text-muted-foreground">or</span>
-                  )}
-                  <Badge
-                    className="h-auto max-w-full whitespace-normal break-all border-border bg-background/85 px-2.5 py-1 font-mono text-[13px] text-foreground/90"
-                    variant="outline"
-                  >
-                    {fileName}
-                  </Badge>
-                </Fragment>
-              ))}
-            </div>
-          </div>
-
-          <div className="min-w-0 space-y-2 border-t border-border/70 pt-3.5 sm:border-l sm:border-t-0 sm:pl-6 sm:pt-0">
-            <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-              Quick Start
-            </p>
-            <ol className="space-y-1 text-xs leading-relaxed text-muted-foreground">
-              <li>
-                <span className="font-mono font-semibold text-foreground">1.</span> Drop{' '}
-                <span className="font-mono text-foreground">B_ket_qua_do/so</span> or{' '}
-                <span className="font-mono text-foreground">H_du_lieu</span> below
-              </li>
-              <li>
-                <span className="font-mono font-semibold text-foreground">2.</span> Unlocked views
-                light up in the top bar
-              </li>
-            </ol>
-            {readiness.viewId !== 'audit-log' && (
-              <button
-                className="inline-flex cursor-pointer items-center gap-1 pt-0.5 text-xs font-medium text-brand transition-colors hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                onClick={() => setActiveView('audit-log')}
-                type="button"
-              >
-                Explore Audit Log (10 defects)
-                <ArrowUpRight className="h-3.5 w-3.5" />
-              </button>
-            )}
-          </div>
+        <div className="mb-5">
+          <LinearUploadChecklist viewFilter={readiness.viewId} />
         </div>
 
-        <FolderDropUpload
-          key={`empty-${uploadResetKey}`}
-          disabled={isIngesting}
-          onFilesIngest={ingestFiles}
-        />
+        <div className="space-y-2.5">
+          <FolderDropUpload
+            key={`empty-${uploadResetKey}`}
+            disabled={isIngesting}
+            onFilesIngest={ingestFiles}
+          />
+        </div>
 
         {schemaErrors.length > 0 && (
           <div
-            className="mt-3 space-y-1.5 rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-2.5 text-xs text-destructive"
+            className="mt-3 space-y-1.5 rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-2.5 text-xs text-destructive-ink"
             role="alert"
           >
             <div className="flex items-start gap-2">
@@ -226,7 +163,7 @@ export function EmptyViewState({ readiness, description }: EmptyViewStateProps) 
             </div>
             {schemaErrors.length > 1 && (
               <button
-                className="ml-5.5 inline-flex min-h-8 cursor-pointer items-center font-medium underline underline-offset-2 hover:text-destructive/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                className="ml-5.5 inline-flex min-h-8 cursor-pointer items-center font-medium underline underline-offset-2 hover:text-destructive-ink/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 onClick={openDataDrawer}
                 type="button"
               >

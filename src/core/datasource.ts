@@ -2,6 +2,7 @@ import Papa from 'papaparse';
 import {
   DATA_EXTENSIONS,
   DATASET_FILENAMES,
+  getSlotTitleByKey,
   MAX_UPLOAD_BYTES,
   VIEW_SPECS,
 } from './constants';
@@ -9,9 +10,12 @@ import type {
   BenchDataStore,
   BreakingPointRow,
   CorridorStat,
+  CustomCsvDataset,
+  CustomJsonDataset,
   DatasetKey,
   ExactTwinPriceLog,
   ExactTwinRow,
+  FileManifestEntry,
   FManifestRow,
   G2GateRow,
   GateEProofLog,
@@ -24,6 +28,7 @@ import type {
   SensorsGeoJSON,
   ThreeOptionsLog,
   Tier1Row,
+  UploadTargetSlot,
   ViewReadiness,
 } from './types';
 
@@ -45,17 +50,24 @@ export function createEmptyStore(): BenchDataStore {
     local_gain: null,
     three_options: null,
     manifest: {},
+    customCsvs: [],
+    customJsons: [],
   };
 }
 
 export function computeViewReadiness(store: BenchDataStore): ViewReadiness[] {
+  const customCount = store.customCsvs.length + store.customJsons.length;
+
   return VIEW_SPECS.map((spec) => {
     const missingRequired = spec.requiredKeys
       .filter((k) => store[k] === null)
       .map((k) => DATASET_FILENAMES[k]);
 
     const anyOfKeys = spec.requiredAnyOf ?? [];
-    const anyOfSatisfied = anyOfKeys.length === 0 || anyOfKeys.some((k) => store[k] !== null);
+    const anyOfSatisfied =
+      anyOfKeys.length === 0 ||
+      anyOfKeys.some((k) => store[k] !== null) ||
+      (spec.id === 'fault-lab' && customCount > 0);
     const missingAnyOfFiles = !anyOfSatisfied
       ? anyOfKeys.map((k) => DATASET_FILENAMES[k])
       : [];
@@ -66,7 +78,9 @@ export function computeViewReadiness(store: BenchDataStore): ViewReadiness[] {
       .map((k) => DATASET_FILENAMES[k]);
 
     const allKeys = [...spec.requiredKeys, ...anyOfKeys, ...spec.optionalKeys];
-    const loadedCount = allKeys.filter((k) => store[k] !== null).length;
+    const loadedCount =
+      allKeys.filter((k) => store[k] !== null).length +
+      (spec.id === 'fault-lab' ? customCount : 0);
 
     return {
       viewId: spec.id,
@@ -646,18 +660,300 @@ export async function extractFilesFromDataTransfer(dataTransfer: DataTransfer): 
   return Array.from(dataTransfer.files ?? []);
 }
 
+function parseCustomCsv(
+  rawRows: Record<string, string>[],
+  fields: string[],
+  fileName: string,
+  sha256: string,
+  fileStart: number
+): { dataset?: CustomCsvDataset; error?: SchemaValidationError } {
+  const columns = fields.filter((f) => f.trim().length > 0);
+  if (columns.length === 0) {
+    return {
+      error: jsonError(fileName, null, `CSV file "${fileName}" has no valid column headers.`, 1),
+    };
+  }
+  if (rawRows.length === 0) {
+    return {
+      error: jsonError(fileName, null, `CSV file "${fileName}" contains headers but 0 data rows.`, 1),
+    };
+  }
+
+  const colHasNumber = new Map<string, boolean>();
+  const colHasString = new Map<string, boolean>();
+  const rows: Array<Record<string, string | number | null>> = [];
+
+  for (const rawRow of rawRows) {
+    const parsedRow: Record<string, string | number | null> = {};
+    for (const col of columns) {
+      const trimmed = (rawRow[col] ?? '').trim();
+      const lower = trimmed.toLowerCase();
+      if (trimmed === '' || lower === 'null' || lower === 'nan') {
+        parsedRow[col] = null;
+        continue;
+      }
+      const num = Number(trimmed);
+      if (Number.isFinite(num)) {
+        parsedRow[col] = num;
+        colHasNumber.set(col, true);
+      } else {
+        parsedRow[col] = trimmed;
+        colHasString.set(col, true);
+      }
+    }
+    rows.push(parsedRow);
+  }
+
+  const numericColumns = columns.filter(
+    (col) => colHasNumber.get(col) === true && colHasString.get(col) !== true
+  );
+
+  return {
+    dataset: {
+      id: `custom_csv:${fileName}`,
+      fileName,
+      columns,
+      rows,
+      numericColumns,
+      rowCount: rows.length,
+      sha256,
+      loadMs: Math.round((performance.now() - fileStart) * 100) / 100,
+      loadedAt: new Date().toISOString(),
+    },
+  };
+}
+
+function buildCustomJson(
+  rawObj: unknown,
+  fileName: string,
+  sha256: string,
+  fileStart: number
+): { dataset?: CustomJsonDataset; error?: SchemaValidationError } {
+  if (!isPlainRecord(rawObj) && !Array.isArray(rawObj)) {
+    return {
+      error: jsonError(fileName, null, `Expected a JSON object or array in "${fileName}".`),
+    };
+  }
+  const entryCount = Array.isArray(rawObj) ? rawObj.length : Object.keys(rawObj).length;
+  return {
+    dataset: {
+      id: `custom_json:${fileName}`,
+      fileName,
+      data: rawObj,
+      entryCount,
+      sha256,
+      loadMs: Math.round((performance.now() - fileStart) * 100) / 100,
+      loadedAt: new Date().toISOString(),
+    },
+  };
+}
+
+function detectSlotJsonKey(targetSlot: DatasetKey, lowerName: string, obj: unknown): DatasetKey {
+  if (targetSlot === 'corridor_stats') {
+    if (Array.isArray(obj)) return 'corridor_stats';
+    if (isPlainRecord(obj)) {
+      if ('n_clients' in obj && 'clients' in obj) return 'partition_pa';
+      if (
+        'P-A' in obj ||
+        Object.values(obj).some((v) => isPlainRecord(v) && typeof v.clients === 'number' && typeof v.gini === 'number')
+      ) {
+        return 'partitions_compare';
+      }
+    }
+    if (lowerName.includes('partition_pa')) return 'partition_pa';
+    if (lowerName.includes('partitions_compare')) return 'partitions_compare';
+    return 'corridor_stats';
+  }
+
+  if (targetSlot === 'g2_gate') {
+    if (isPlainRecord(obj)) {
+      if ('wilcoxon_p_raw' in obj && 'configs' in obj) return 'gate_E_proof';
+      if ('per_client' in obj && 'n_client_local_better' in obj) return 'local_gain';
+      if ('options' in obj && 'bulyan_bound_integer' in obj) return 'three_options';
+      if ('aggregators' in obj && 'mean_price' in obj) return 'exact_twin_price';
+    }
+    if (lowerName.includes('local_gain')) return 'local_gain';
+    if (lowerName.includes('three_options')) return 'three_options';
+    if (lowerName.includes('exact_twin_price')) return 'exact_twin_price';
+    return 'gate_E_proof';
+  }
+
+  return targetSlot;
+}
+
+function findCrossSlotShaDuplicate(
+  store: BenchDataStore,
+  targetKey: DatasetKey,
+  sha256: string
+): DatasetKey | null {
+  for (const [k, entry] of Object.entries(store.manifest) as Array<[DatasetKey, FileManifestEntry | undefined]>) {
+    if (k !== targetKey && entry && entry.sha256 === sha256) {
+      return k;
+    }
+  }
+  return null;
+}
+
+function buildShaDuplicateError(baseName: string, dupKey: DatasetKey): SchemaValidationError {
+  return jsonError(
+    baseName,
+    null,
+    `This exact file is already loaded in "${getSlotTitleByKey(dupKey)}" (matching SHA-256).`
+  );
+}
+
+function checkTier1CleanGridFingerprint(
+  targetKey: DatasetKey,
+  rows: Tier1Row[],
+  fileName: string
+): SchemaValidationError | undefined {
+  if (targetKey === 'clean_grid') {
+    if (rows.some((r) => r.attack.toLowerCase() !== 'none')) {
+      const suggestedSlot: DatasetKey = 'tier1';
+      return {
+        fileName,
+        rowNumber: null,
+        columnName: 'attack',
+        message: 'This file contains attack runs, not clean noise-only runs. It looks like Main Experiment Runs.',
+        suggestedSlot,
+        suggestedSlotTitle: getSlotTitleByKey(suggestedSlot),
+      };
+    }
+  }
+  if (targetKey === 'tier1') {
+    if (rows.length > 0 && rows.every((r) => r.attack.toLowerCase() === 'none')) {
+      const suggestedSlot: DatasetKey = 'clean_grid';
+      return {
+        fileName,
+        rowNumber: null,
+        columnName: 'attack',
+        message: 'Every row in this file has attack = none. It looks like Natural Noise Grid.',
+        suggestedSlot,
+        suggestedSlotTitle: getSlotTitleByKey(suggestedSlot),
+      };
+    }
+  }
+  return undefined;
+}
+
+function detectValidCsvRedirectKey(
+  targetSlot: DatasetKey,
+  rows: Record<string, string>[],
+  fields: string[],
+  fileName: string,
+  lowerName: string
+): DatasetKey | null {
+  const candidates: DatasetKey[] = [];
+  if (fields.includes('clean_baseline') && fields.includes('pct_of_clean')) {
+    candidates.push('breaking_point');
+  }
+  if (fields.includes('arm') && fields.includes('attack_reached')) {
+    candidates.push('exact_twin');
+  }
+  if (fields.includes('invalid_reason') && fields.includes('f_used')) {
+    candidates.push('f_manifest');
+  }
+  if (fields.includes('condition') && fields.includes('converged_round')) {
+    candidates.push('g2_gate');
+  }
+  if (fields.includes('run_id') && fields.includes('r_conv')) {
+    const rid = (rows[0]?.run_id ?? '').trim();
+    if (rid.startsWith('cg_') || lowerName.includes('clean_grid')) {
+      candidates.push('clean_grid', 'tier1', 'ablation');
+    } else if (rid.startsWith('ab_') || lowerName.includes('ablation')) {
+      candidates.push('ablation', 'tier1', 'clean_grid');
+    } else {
+      candidates.push('tier1', 'clean_grid', 'ablation');
+    }
+  }
+
+  const nameOrFallback = detectCsvKey(lowerName, fields, rows[0]);
+  if (nameOrFallback && !candidates.includes(nameOrFallback)) {
+    candidates.push(nameOrFallback);
+  }
+
+  for (const candidateKey of candidates) {
+    if (candidateKey === targetSlot) continue;
+    const res = parseCsvByKey(candidateKey, rows, fields, fileName);
+    if (res.error) continue;
+    if (candidateKey === 'tier1' || candidateKey === 'clean_grid') {
+      if (checkTier1CleanGridFingerprint(candidateKey, res.data as Tier1Row[], fileName)) {
+        continue;
+      }
+    }
+    return candidateKey;
+  }
+  return null;
+}
+
+function detectValidJsonRedirectKey(
+  targetSlot: DatasetKey,
+  resolvedKey: DatasetKey,
+  parsedJson: unknown,
+  fileName: string,
+  lowerName: string
+): DatasetKey | null {
+  const candidates: DatasetKey[] = [];
+  if (isPlainRecord(parsedJson)) {
+    if (parsedJson.type === 'FeatureCollection' && Array.isArray(parsedJson.features)) {
+      candidates.push('sensors_geojson');
+    }
+    if ('wilcoxon_p_raw' in parsedJson && 'configs' in parsedJson) {
+      candidates.push('gate_E_proof');
+    }
+    if ('n_client_local_better' in parsedJson && 'per_client' in parsedJson) {
+      candidates.push('local_gain');
+    }
+    if ('bulyan_bound_integer' in parsedJson && 'options' in parsedJson) {
+      candidates.push('three_options');
+    }
+    if ('aggregators' in parsedJson && 'mean_price' in parsedJson) {
+      candidates.push('exact_twin_price');
+    }
+    if ('n_clients' in parsedJson && 'clients' in parsedJson) {
+      candidates.push('partition_pa');
+    }
+    const entries = Object.values(parsedJson);
+    if (
+      entries.length > 0 &&
+      entries.every((v) => isPlainRecord(v) && typeof v.clients === 'number' && typeof v.gini === 'number')
+    ) {
+      candidates.push('partitions_compare');
+    }
+  } else if (Array.isArray(parsedJson) && parsedJson.length > 0 && isPlainRecord(parsedJson[0]) && 'Fwy' in parsedJson[0]) {
+    candidates.push('corridor_stats');
+  }
+
+  const nameOrFallback = detectJsonKey(lowerName, parsedJson);
+  if (nameOrFallback && !candidates.includes(nameOrFallback)) {
+    candidates.push(nameOrFallback);
+  }
+
+  for (const candidateKey of candidates) {
+    if (candidateKey === targetSlot || candidateKey === resolvedKey) continue;
+    const res = validateJsonByKey(candidateKey, parsedJson, fileName);
+    if (!res.error) return candidateKey;
+  }
+  return null;
+}
+
 export async function ingestFileBatch(
   inputs: IngestInput[],
-  existingStore: BenchDataStore = createEmptyStore()
+  existingStore: BenchDataStore = createEmptyStore(),
+  options?: { targetSlot?: UploadTargetSlot }
 ): Promise<IngestResult> {
   const tStart = performance.now();
   const nextStore: BenchDataStore = {
     ...existingStore,
     manifest: { ...existingStore.manifest },
+    customCsvs: [...existingStore.customCsvs],
+    customJsons: [...existingStore.customJsons],
   };
   const errors: SchemaValidationError[] = [];
   const loadedKeys: DatasetKey[] = [];
   const replacedKeys: DatasetKey[] = [];
+  const loadedCustomIds: string[] = [];
+  const replacedCustomIds: string[] = [];
   const ignoredAuxiliaryFiles: string[] = [];
   let skippedNonDataCount = 0;
 
@@ -681,6 +977,30 @@ export async function ingestFileBatch(
     };
     loadedKeys.push(key);
   };
+
+  const commitCustomCsv = (dataset: CustomCsvDataset) => {
+    const idx = nextStore.customCsvs.findIndex((c) => c.fileName === dataset.fileName);
+    if (idx >= 0) {
+      nextStore.customCsvs[idx] = dataset;
+      replacedCustomIds.push(dataset.id);
+    } else {
+      nextStore.customCsvs.push(dataset);
+    }
+    loadedCustomIds.push(dataset.id);
+  };
+
+  const commitCustomJson = (dataset: CustomJsonDataset) => {
+    const idx = nextStore.customJsons.findIndex((c) => c.fileName === dataset.fileName);
+    if (idx >= 0) {
+      nextStore.customJsons[idx] = dataset;
+      replacedCustomIds.push(dataset.id);
+    } else {
+      nextStore.customJsons.push(dataset);
+    }
+    loadedCustomIds.push(dataset.id);
+  };
+
+  const targetSlot = options?.targetSlot;
 
   for (const input of inputs) {
     const fileStart = performance.now();
@@ -713,10 +1033,56 @@ export async function ingestFileBatch(
         transformHeader: (h) => h.trim(),
       });
       const fields = parsedCsv.meta.fields ?? [];
-      const csvKey = detectCsvKey(lower, fields, parsedCsv.data[0]);
 
+      if (targetSlot === 'custom') {
+        const customRes = parseCustomCsv(parsedCsv.data, fields, baseName, sha256, fileStart);
+        if (customRes.error) {
+          errors.push(customRes.error);
+          continue;
+        }
+        commitCustomCsv(customRes.dataset!);
+        continue;
+      }
+
+      if (targetSlot) {
+        const dupKey = findCrossSlotShaDuplicate(nextStore, targetSlot, sha256);
+        if (dupKey) {
+          errors.push(buildShaDuplicateError(baseName, dupKey));
+          continue;
+        }
+        const res = parseCsvByKey(targetSlot, parsedCsv.data, fields, baseName);
+        if (res.error) {
+          const detectedKey = detectValidCsvRedirectKey(targetSlot, parsedCsv.data, fields, baseName, lower);
+          if (detectedKey) {
+            res.error.suggestedSlot = detectedKey;
+            res.error.suggestedSlotTitle = getSlotTitleByKey(detectedKey);
+          }
+          errors.push(res.error);
+          continue;
+        }
+        const fpErr = checkTier1CleanGridFingerprint(targetSlot, res.data as Tier1Row[], baseName);
+        if (fpErr) {
+          errors.push(fpErr);
+          continue;
+        }
+        commitDataset(targetSlot, res.data as BenchDataStore[typeof targetSlot], baseName, res.rowCount, sha256, fileStart);
+        continue;
+      }
+
+      const csvKey = detectCsvKey(lower, fields, parsedCsv.data[0]);
       if (!csvKey) {
-        errors.push(jsonError(baseName, null, `Unrecognized CSV schema in "${baseName}".`, 1));
+        const customRes = parseCustomCsv(parsedCsv.data, fields, baseName, sha256, fileStart);
+        if (customRes.error) {
+          errors.push(customRes.error);
+          continue;
+        }
+        commitCustomCsv(customRes.dataset!);
+        continue;
+      }
+
+      const dupKey = findCrossSlotShaDuplicate(nextStore, csvKey, sha256);
+      if (dupKey) {
+        errors.push(buildShaDuplicateError(baseName, dupKey));
         continue;
       }
 
@@ -735,9 +1101,46 @@ export async function ingestFileBatch(
         continue;
       }
 
+      if (targetSlot === 'custom') {
+        const customRes = buildCustomJson(parsedJson, baseName, sha256, fileStart);
+        if (customRes.error) {
+          errors.push(customRes.error);
+          continue;
+        }
+        commitCustomJson(customRes.dataset!);
+        continue;
+      }
+
+      if (targetSlot) {
+        const resolvedKey = detectSlotJsonKey(targetSlot, lower, parsedJson);
+        const dupKey = findCrossSlotShaDuplicate(nextStore, resolvedKey, sha256);
+        if (dupKey) {
+          errors.push(buildShaDuplicateError(baseName, dupKey));
+          continue;
+        }
+        const res = validateJsonByKey(resolvedKey, parsedJson, baseName);
+        if (res.error) {
+          const detectedKey = detectValidJsonRedirectKey(targetSlot, resolvedKey, parsedJson, baseName, lower);
+          if (detectedKey) {
+            res.error.suggestedSlot = detectedKey;
+            res.error.suggestedSlotTitle = getSlotTitleByKey(detectedKey);
+          }
+          errors.push(res.error);
+          continue;
+        }
+        commitDataset(resolvedKey, res.data as BenchDataStore[typeof resolvedKey], baseName, res.rowCount, sha256, fileStart);
+        continue;
+      }
+
       const jsonKey = detectJsonKey(lower, parsedJson);
       if (!jsonKey) {
         ignoredAuxiliaryFiles.push(baseName);
+        continue;
+      }
+
+      const dupKey = findCrossSlotShaDuplicate(nextStore, jsonKey, sha256);
+      if (dupKey) {
+        errors.push(buildShaDuplicateError(baseName, dupKey));
         continue;
       }
 
@@ -757,6 +1160,8 @@ export async function ingestFileBatch(
     ignoredAuxiliaryFiles,
     loadedKeys,
     replacedKeys,
+    loadedCustomIds,
+    replacedCustomIds,
     totalMs: Math.round((performance.now() - tStart) * 100) / 100,
   };
 }

@@ -19,8 +19,7 @@ export type ViewId =
   | 'map-replay'
   | 'matrix'
   | 'tradeoffs'
-  | 'fault-lab'
-  | 'audit-log';
+  | 'fault-lab';
 
 export interface Tier1Row {
   run_id: string;
@@ -228,6 +227,52 @@ export interface SchemaValidationError {
   rowNumber: number | null;
   columnName: string | null;
   message: string;
+  suggestedSlot?: DatasetKey;
+  suggestedSlotTitle?: string;
+}
+
+export interface PendingSlotMistake {
+  file: File;
+  fromSlot: UploadTargetSlot;
+  suggestedSlot: DatasetKey;
+  suggestedSlotTitle: string;
+  message: string;
+}
+
+export interface CustomCsvDataset {
+  id: string;
+  fileName: string;
+  columns: string[];
+  rows: Array<Record<string, string | number | null>>;
+  numericColumns: string[];
+  rowCount: number;
+  sha256: string;
+  loadMs: number;
+  loadedAt: string;
+}
+
+export interface CustomJsonDataset {
+  id: string;
+  fileName: string;
+  data: unknown;
+  entryCount: number;
+  sha256: string;
+  loadMs: number;
+  loadedAt: string;
+}
+
+export type UploadTargetSlot = DatasetKey | 'custom';
+
+export interface UploadSlotSpec {
+  id: string;
+  targetSlot: UploadTargetSlot;
+  acceptKeys: DatasetKey[];
+  title: string;
+  description: string;
+  acceptedFormat: string;
+  requiredForViews: ViewId[];
+  anyOfGroupForViews?: Partial<Record<ViewId, string>>;
+  optionalForViews: ViewId[];
 }
 
 export interface BenchDataStore {
@@ -247,6 +292,8 @@ export interface BenchDataStore {
   local_gain: LocalGainLog | null;
   three_options: ThreeOptionsLog | null;
   manifest: Partial<Record<DatasetKey, FileManifestEntry>>;
+  customCsvs: CustomCsvDataset[];
+  customJsons: CustomJsonDataset[];
 }
 
 export interface ViewReadiness {
@@ -275,6 +322,8 @@ export interface IngestResult {
   ignoredAuxiliaryFiles: string[];
   loadedKeys: DatasetKey[];
   replacedKeys: DatasetKey[];
+  loadedCustomIds: string[];
+  replacedCustomIds: string[];
   totalMs: number;
 }
 
@@ -286,4 +335,39 @@ export interface GateFinding {
   summary: string;
   affectedCount: number;
   sampleRefs: string[];
+}
+
+export type FaultId =
+  | 'F5.1'
+  | 'F5.2'
+  | 'F5.3'
+  | 'F5.4'
+  | 'F5.5'
+  | 'F5.6'
+  | 'F5.7'
+  | 'F5.8';
+
+export interface FaultScenarioMeta {
+  id: FaultId;
+  title: string;
+  description: string;
+  targetGate: GateId;
+}
+
+export interface ProseNumberToken {
+  raw: string;
+  start: number;
+  end: number;
+  normalizedValue: number;
+  matched: boolean;
+  sourceFile: string | null;
+  provenanceRef: string | null;
+  matchKind: 'metric' | 'metadata' | null;
+}
+
+export interface ProseAuditResult {
+  tokens: ProseNumberToken[];
+  matchedCount: number;
+  untraceableCount: number;
+  finding: GateFinding;
 }

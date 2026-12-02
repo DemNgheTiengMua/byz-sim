@@ -2,11 +2,16 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
+  CORE_REQUIRED_KEYS,
+  getSlotTitleByKey,
+} from '@/core/constants';
+import {
   computeViewReadiness,
   createEmptyStore,
   ingestFileBatch,
 } from '@/core/datasource';
 import type { IngestInput } from '@/core/types';
+import { useBenchStore } from '@/store/useBenchStore';
 
 const WORKSPACE_ROOT = path.resolve(__dirname, '../../..');
 const RUNS_DIR = path.join(WORKSPACE_ROOT, 'B_ket_qua_do', 'so');
@@ -225,5 +230,263 @@ describe('Core Datasource Facade Seam', () => {
     expect(badRes.errors[1]).toMatchObject({ fileName: 'corridor_stats.json', rowNumber: 1 });
     expect(badRes.errors[2]).toMatchObject({ fileName: 'sensors_PA.geojson', rowNumber: 2 });
     expect(badRes.store.exact_twin).toHaveLength(1080);
+  });
+
+  it('ingests a custom-named CSV into an explicit typed slot ignoring filename', async () => {
+    const customNamedTier1 =
+      'run_id,aggregator,attack,ratio,intensity,seed,r_conv,mae,rmse,mean_magnitude,worst_client_mae,p90_client_mae,wall_s,invalid\n' +
+      'exp_a_s0,fedavg_weighted,label_flip,0.2,0.5,0,1,14.25,21.1,0.02,16.5,16.1,0.4,0\n';
+
+    const res = await ingestFileBatch(
+      [{ name: 'my_runs_v5.csv', content: customNamedTier1, sizeBytes: customNamedTier1.length }],
+      createEmptyStore(),
+      { targetSlot: 'tier1' }
+    );
+
+    expect(res.errors).toEqual([]);
+    expect(res.loadedKeys).toEqual(['tier1']);
+    expect(res.store.tier1).toHaveLength(1);
+    expect(res.store.manifest.tier1?.fileName).toBe('my_runs_v5.csv');
+    expect(computeViewReadiness(res.store).find((v) => v.viewId === 'matrix')?.ready).toBe(true);
+
+    // Sibling JSON slot auto-detects structure regardless of filename
+    const localGainPayload = JSON.stringify({
+      n_clients: 2,
+      n_client_local_better: 1,
+      mean_gain: 0.42,
+      spearman_size_gain: { rho: 0.12, p: 0.45 },
+      mean_gain_small_half: 0.5,
+      mean_gain_large_half: 0.34,
+      per_client: [{ client: 'C1', n_rows: 10, mae_global: 15.1, mae_local: 14.5, gain: 0.6 }],
+    });
+    const siblingRes = await ingestFileBatch(
+      [{ name: 'arbitrary_gain_report.json', content: localGainPayload, sizeBytes: localGainPayload.length }],
+      res.store,
+      { targetSlot: 'g2_gate' }
+    );
+    expect(siblingRes.errors).toEqual([]);
+    expect(siblingRes.loadedKeys).toEqual(['local_gain']);
+    expect(siblingRes.store.manifest.local_gain?.fileName).toBe('arbitrary_gain_report.json');
+  });
+
+  it('ingests arbitrary custom CSVs and JSONs, unlocks Integrity, and replaces cleanly by fileName', async () => {
+    const arbitraryCsv =
+      'experiment,ratio,n_clients,f_used,mae,mae_train\n' +
+      'alpha,0.2,50,10,12.45,11.8\n' +
+      'beta,0.3,50,15,,12.1\n';
+
+    const bulkCustom = await ingestFileBatch(
+      [{ name: 'custom_sweep_n50.csv', content: arbitraryCsv, sizeBytes: arbitraryCsv.length }],
+      createEmptyStore()
+    );
+    expect(bulkCustom.errors).toEqual([]);
+    expect(bulkCustom.loadedCustomIds).toHaveLength(1);
+    expect(bulkCustom.store.customCsvs).toHaveLength(1);
+    expect(bulkCustom.store.customCsvs[0].columns).toEqual([
+      'experiment',
+      'ratio',
+      'n_clients',
+      'f_used',
+      'mae',
+      'mae_train',
+    ]);
+    expect(bulkCustom.store.customCsvs[0].numericColumns).toEqual([
+      'ratio',
+      'n_clients',
+      'f_used',
+      'mae',
+      'mae_train',
+    ]);
+    expect(bulkCustom.store.customCsvs[0].rows[1].mae).toBeNull();
+    expect(computeViewReadiness(bulkCustom.store).find((v) => v.viewId === 'fault-lab')?.ready).toBe(true);
+
+    // Re-uploading same custom filename replaces in place and records replacedCustomIds
+    const updatedCsv =
+      'experiment,ratio,n_clients,f_used,mae,mae_train\n' +
+      'alpha,0.2,50,10,11.95,11.1\n';
+    const replaced = await ingestFileBatch(
+      [{ name: 'custom_sweep_n50.csv', content: updatedCsv, sizeBytes: updatedCsv.length }],
+      bulkCustom.store,
+      { targetSlot: 'custom' }
+    );
+    expect(replaced.errors).toEqual([]);
+    expect(replaced.store.customCsvs).toHaveLength(1);
+    expect(replaced.replacedCustomIds).toEqual([bulkCustom.store.customCsvs[0].id]);
+    expect(replaced.store.customCsvs[0].rowCount).toBe(1);
+
+    // Custom JSON + rejection of 0-row custom CSV
+    const customJson = JSON.stringify({ summary: { accuracy: 0.914, clients: 50 } });
+    const withJson = await ingestFileBatch(
+      [
+        { name: 'notes_metrics.json', content: customJson, sizeBytes: customJson.length },
+        { name: 'empty_custom.csv', content: 'col_a,col_b\n', sizeBytes: 12 },
+      ],
+      replaced.store,
+      { targetSlot: 'custom' }
+    );
+    expect(withJson.errors).toHaveLength(1);
+    expect(withJson.errors[0].fileName).toBe('empty_custom.csv');
+    expect(withJson.store.customJsons).toHaveLength(1);
+    expect(withJson.store.customJsons[0].fileName).toBe('notes_metrics.json');
+
+    // Store actions: ingestFilesIntoSlot + removeCustomDataset
+    useBenchStore.getState().clearAllData();
+    const f = new File([arbitraryCsv], 'store_custom.csv', { type: 'text/csv' });
+    await useBenchStore.getState().ingestFilesIntoSlot([f], 'custom');
+    const customEntry = useBenchStore.getState().cleanStore.customCsvs[0];
+    expect(customEntry?.fileName).toBe('store_custom.csv');
+    useBenchStore.getState().removeCustomDataset('csv', customEntry.id);
+    expect(useBenchStore.getState().cleanStore.customCsvs).toHaveLength(0);
+  });
+
+  it('3-layer Anti-Mixed-Up protection: Content Fingerprint, Smart Redirect, and Cross-Slot SHA-256 Duplicate Guard', async () => {
+    const tier1Fixture = readFixture(RUNS_DIR, 'tier1.csv');
+    const cleanGridFixture = readFixture(RUNS_DIR, 'clean_grid.csv');
+    const exactTwinFixture = readFixture(RUNS_DIR, 'exact_twin.csv');
+    const sensorsFixture = readFixture(path.join(WORKSPACE_ROOT, 'H_du_lieu'), 'sensors_PA.geojson');
+
+    // 1. Content Fingerprint: clean_grid.csv into 'tier1' -> suggestedSlot: 'clean_grid'
+    const cleanIntoTier1 = await ingestFileBatch([cleanGridFixture], createEmptyStore(), {
+      targetSlot: 'tier1',
+    });
+    expect(cleanIntoTier1.errors).toHaveLength(1);
+    expect(cleanIntoTier1.errors[0]).toMatchObject({
+      message: 'Every row in this file has attack = none. It looks like Natural Noise Grid.',
+      suggestedSlot: 'clean_grid',
+      suggestedSlotTitle: getSlotTitleByKey('clean_grid'),
+    });
+    expect(cleanIntoTier1.store.tier1).toBeNull();
+
+    // 1b. Content Fingerprint: tier1.csv into 'clean_grid' -> suggestedSlot: 'tier1'
+    const tier1IntoClean = await ingestFileBatch([tier1Fixture], createEmptyStore(), {
+      targetSlot: 'clean_grid',
+    });
+    expect(tier1IntoClean.errors).toHaveLength(1);
+    expect(tier1IntoClean.errors[0]).toMatchObject({
+      message: 'This file contains attack runs, not clean noise-only runs. It looks like Main Experiment Runs.',
+      suggestedSlot: 'tier1',
+      suggestedSlotTitle: getSlotTitleByKey('tier1'),
+    });
+    expect(tier1IntoClean.store.clean_grid).toBeNull();
+
+    // 2. Smart Redirect: exact_twin.csv into 'tier1' -> suggestedSlot: 'exact_twin'
+    const twinIntoTier1 = await ingestFileBatch([exactTwinFixture], createEmptyStore(), {
+      targetSlot: 'tier1',
+    });
+    expect(twinIntoTier1.errors).toHaveLength(1);
+    expect(twinIntoTier1.errors[0]).toMatchObject({
+      suggestedSlot: 'exact_twin',
+      suggestedSlotTitle: getSlotTitleByKey('exact_twin'),
+    });
+
+    // 2b. Smart Redirect: sensors_PA.geojson into 'tier1' -> suggestedSlot: 'sensors_geojson'
+    const sensorsIntoTier1 = await ingestFileBatch([sensorsFixture], createEmptyStore(), {
+      targetSlot: 'tier1',
+    });
+    expect(sensorsIntoTier1.errors).toHaveLength(1);
+    expect(sensorsIntoTier1.errors[0]).toMatchObject({
+      suggestedSlot: 'sensors_geojson',
+      suggestedSlotTitle: getSlotTitleByKey('sensors_geojson'),
+    });
+
+    // 3. Cross-slot SHA-256 duplicate is rejected while same-slot re-upload succeeds
+    const loaded = await ingestFileBatch([tier1Fixture], createEmptyStore(), { targetSlot: 'tier1' });
+    expect(loaded.errors).toEqual([]);
+
+    const dupIntoAblation = await ingestFileBatch(
+      [{ ...tier1Fixture, name: 'copied_tier1.csv' }],
+      loaded.store,
+      { targetSlot: 'ablation' }
+    );
+    expect(dupIntoAblation.errors).toHaveLength(1);
+    expect(dupIntoAblation.errors[0].message).toBe(
+      `This exact file is already loaded in "${getSlotTitleByKey('tier1')}" (matching SHA-256).`
+    );
+    expect(dupIntoAblation.errors[0].suggestedSlot).toBeUndefined();
+    expect(dupIntoAblation.store.ablation).toBeNull();
+
+    // Same-slot re-upload is allowed
+    const sameSlotReupload = await ingestFileBatch([tier1Fixture], loaded.store, {
+      targetSlot: 'tier1',
+    });
+    expect(sameSlotReupload.errors).toEqual([]);
+    expect(sameSlotReupload.replacedKeys).toEqual(['tier1']);
+  });
+
+  it('Core 4 Gate state, 1-click redirect, atomic invalid Replace, and removeDataset/clearAllData reset', async () => {
+    const makeBrowserFile = (dir: string, fileName: string, mime = 'text/csv') => {
+      const content = fs.readFileSync(path.join(dir, fileName));
+      return new File([content], fileName, { type: mime });
+    };
+
+    const MAP_DIR = path.join(WORKSPACE_ROOT, 'H_du_lieu');
+    const cleanGridFile = makeBrowserFile(RUNS_DIR, 'clean_grid.csv');
+    const tier1File = makeBrowserFile(RUNS_DIR, 'tier1.csv');
+    const exactTwinFile = makeBrowserFile(RUNS_DIR, 'exact_twin.csv');
+    const sensorsFile = makeBrowserFile(MAP_DIR, 'sensors_PA.geojson', 'application/geo+json');
+
+    useBenchStore.getState().clearAllData();
+    expect(CORE_REQUIRED_KEYS).toEqual(['sensors_geojson', 'tier1', 'exact_twin', 'clean_grid']);
+    expect(useBenchStore.getState().isCoreReady).toBe(false);
+    expect(useBenchStore.getState().hasEnteredWorkbench).toBe(false);
+
+    // Upload clean_grid.csv into 'tier1' -> populates pendingSlotMistake -> acceptSuggestedSlot redirects cleanly
+    await useBenchStore.getState().ingestFilesIntoSlot([cleanGridFile], 'tier1');
+    const mistake = useBenchStore.getState().pendingSlotMistake;
+    expect(mistake).not.toBeNull();
+    expect(mistake?.fromSlot).toBe('tier1');
+    expect(mistake?.suggestedSlot).toBe('clean_grid');
+    expect(mistake?.suggestedSlotTitle).toBe('Natural Noise Grid');
+
+    await useBenchStore.getState().acceptSuggestedSlot();
+    expect(useBenchStore.getState().pendingSlotMistake).toBeNull();
+    expect(useBenchStore.getState().cleanStore.clean_grid).not.toBeNull();
+    expect(useBenchStore.getState().isCoreReady).toBe(false);
+
+    // Load remaining 3 Core 4 files
+    await useBenchStore.getState().ingestFilesIntoSlot([sensorsFile], 'sensors_geojson');
+    await useBenchStore.getState().ingestFilesIntoSlot([tier1File], 'tier1');
+    await useBenchStore.getState().ingestFilesIntoSlot([exactTwinFile], 'exact_twin');
+
+    // isCoreReady becomes true, but hasEnteredWorkbench does NOT auto-flip
+    expect(useBenchStore.getState().isCoreReady).toBe(true);
+    expect(useBenchStore.getState().hasEnteredWorkbench).toBe(false);
+
+    // Enter Workbench transitions cleanly
+    useBenchStore.getState().setDrawerOpen(true);
+    useBenchStore.getState().enterWorkbench();
+    expect(useBenchStore.getState().hasEnteredWorkbench).toBe(true);
+    expect(useBenchStore.getState().activeView).toBe('fault-lab');
+    expect(useBenchStore.getState().drawerOpen).toBe(false);
+
+    // Invalid Replace preserves existing valid dataset & keeps isCoreReady and hasEnteredWorkbench true
+    const invalidCsv = new File(['bad_col\n123\n'], 'bad_replace.csv', { type: 'text/csv' });
+    await useBenchStore.getState().ingestFilesIntoSlot([invalidCsv], 'tier1');
+    expect(useBenchStore.getState().schemaErrors).toHaveLength(1);
+    expect(useBenchStore.getState().cleanStore.tier1).toHaveLength(1400);
+    expect(useBenchStore.getState().isCoreReady).toBe(true);
+    expect(useBenchStore.getState().hasEnteredWorkbench).toBe(true);
+
+    // Removing a Core 4 key resets hasEnteredWorkbench & drawerOpen while preserving other 3 Core 4 files
+    useBenchStore.getState().setDrawerOpen(true);
+    useBenchStore.getState().removeDataset('tier1');
+    expect(useBenchStore.getState().isCoreReady).toBe(false);
+    expect(useBenchStore.getState().hasEnteredWorkbench).toBe(false);
+    expect(useBenchStore.getState().drawerOpen).toBe(false);
+    expect(useBenchStore.getState().cleanStore.sensors_geojson).not.toBeNull();
+    expect(useBenchStore.getState().cleanStore.exact_twin).not.toBeNull();
+    expect(useBenchStore.getState().cleanStore.clean_grid).not.toBeNull();
+
+    // Reload tier1, re-enter workbench, then test clearAllData
+    await useBenchStore.getState().ingestFilesIntoSlot([tier1File], 'tier1');
+    expect(useBenchStore.getState().isCoreReady).toBe(true);
+    useBenchStore.getState().enterWorkbench();
+    useBenchStore.getState().setDrawerOpen(true);
+    expect(useBenchStore.getState().hasEnteredWorkbench).toBe(true);
+
+    useBenchStore.getState().clearAllData();
+    expect(useBenchStore.getState().isCoreReady).toBe(false);
+    expect(useBenchStore.getState().hasEnteredWorkbench).toBe(false);
+    expect(useBenchStore.getState().drawerOpen).toBe(false);
   });
 });

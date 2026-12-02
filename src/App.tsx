@@ -1,30 +1,31 @@
 import { useEffect } from "react";
 import { MotionConfig, motion } from "motion/react";
-import { CheckCircle2, Layers, ShieldCheck } from "lucide-react";
+import { CheckCircle2, Layers } from "lucide-react";
 import { DrawerDockHandle } from "@/components/layout/DrawerDockHandle";
 import { EmptyViewState } from "@/components/layout/EmptyViewState";
 import { ViewErrorBoundary } from "@/components/layout/ErrorBoundary";
+import { FaultBanner } from "@/components/layout/FaultBanner";
 import { GlossaryHint } from "@/components/layout/GlossaryHint";
 import { RightDrawer } from "@/components/layout/RightDrawer";
 import { TopNav } from "@/components/layout/TopNav";
 import GravityStars from "@/components/smoothui/gravity-stars";
+import { ZoomWashTransition } from "@/components/smoothui/zoom-wash-transition";
 import { Badge } from "@/components/ui/badge";
 import { TooltipProvider } from "@/components/ui/tooltip";
-import { PROJECT_AUDIT_DEFECTS } from "@/core/constants";
 import type { ViewId } from "@/core/types";
 import { useBenchStore } from "@/store/useBenchStore";
+import { FaultLabView } from "@/views/FaultLabView";
+import { OnboardingGateView } from "@/views/OnboardingGateView";
 
 const VIEW_DESCRIPTIONS: Record<ViewId, string> = {
   "map-replay":
-    "Drop sensors_PA.geojson (716 Sensors, 22 Corridor Clients) to unlock the 2.5D San Diego map and synchronized Attack Replay.",
+    "Upload a Network Sensors Map (.geojson) to unlock the 2.5D corridor map and synchronized Attack Replay.",
   matrix:
-    "Drop tier1.csv (V3) or exact_twin.csv (V4) to inspect the MAE heatmap, Breaking Point ceilings, and click-to-source Run Drill-Down.",
+    "Upload any experiment table (Main Runs, Paired Clean vs. Attack, Breaking-Point Sweep, or Factor Ablation) to inspect the MAE matrix, Breaking Point ceilings, and Run Drill-Down.",
   tradeoffs:
-    "Drop tier1.csv and clean_grid.csv (plus optional Gate G2 logs) to inspect the Two-Axis Trade-off and 16/22 local-gain analysis.",
+    "Upload Main Experiment Runs and a Natural Noise Grid (plus optional Holdout Gate logs) to inspect the Two-Axis Trade-off and per-client local-gain analysis.",
   "fault-lab":
-    "Drop tier1.csv (and optional exact_twin / breaking_point) to test all 8 automated audit gates (R1-R8) with in-memory fault injection.",
-  "audit-log":
-    "Verified project defect history (10 documented issues from 2026-11-26 to 2026-11-30).",
+    "Upload any dataset (CSV, JSON, or GeoJSON with any filename) to run automated integrity checks (R1-R8) and verify numbers in your paper draft (R7).",
 };
 
 function ViewCanvasPlaceholder({ viewId }: { viewId: ViewId }) {
@@ -41,6 +42,10 @@ function ViewCanvasPlaceholder({ viewId }: { viewId: ViewId }) {
         readiness={readiness}
       />
     );
+  }
+
+  if (viewId === "fault-lab") {
+    return <FaultLabView />;
   }
 
   return (
@@ -138,18 +143,6 @@ function ViewCanvasPlaceholder({ viewId }: { viewId: ViewId }) {
               </p>
             </div>
           )}
-
-          {viewId === "audit-log" && (
-            <div className="rounded-xl border border-border/70 bg-background/60 p-4 sm:col-span-2">
-              <div className="flex items-center gap-2 text-xs text-muted-foreground">
-                <ShieldCheck className="h-4 w-4 text-brand" />
-                <span>Verified Project Defect Registry</span>
-              </div>
-              <p className="mt-1.5 font-mono text-2xl font-semibold text-foreground tabular-nums">
-                {PROJECT_AUDIT_DEFECTS.length} documented defects
-              </p>
-            </div>
-          )}
         </div>
 
         <div className="mt-5 flex items-center justify-between gap-3 text-sm text-muted-foreground">
@@ -174,6 +167,9 @@ export default function App() {
   const activeView = useBenchStore((s) => s.activeView);
   const drawerOpen = useBenchStore((s) => s.drawerOpen);
   const theme = useBenchStore((s) => s.theme);
+  const hasEnteredWorkbench = useBenchStore((s) => s.hasEnteredWorkbench);
+  const isCoreReady = useBenchStore((s) => s.isCoreReady);
+  const showWorkbench = hasEnteredWorkbench && isCoreReady;
 
   useEffect(() => {
     const root = document.documentElement;
@@ -199,6 +195,7 @@ export default function App() {
         }
         e.preventDefault();
         const state = useBenchStore.getState();
+        if (!state.hasEnteredWorkbench || !state.isCoreReady) return;
         state.setDrawerOpen(!state.drawerOpen);
       }
     };
@@ -231,7 +228,7 @@ export default function App() {
           count={320}
           glow={4.5}
           gravity={0.65}
-          paused={drawerOpen}
+          paused={showWorkbench ? drawerOpen || activeView === "fault-lab" : false}
           speed={0.55}
           starSize={1.35}
           tint={theme === "dark" ? 0.45 : 0.12}
@@ -243,27 +240,38 @@ export default function App() {
             className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_top,_rgba(219,39,119,0.05),_transparent_55%)] dark:bg-[radial-gradient(ellipse_at_top,_rgba(255,79,167,0.10),_transparent_58%)]"
           />
 
-          <TopNav />
+          <ZoomWashTransition
+            activeKey={showWorkbench ? "workbench" : "onboarding"}
+          >
+            {showWorkbench ? (
+              <>
+                <TopNav />
+                <FaultBanner />
 
-          <main className="relative h-full w-full">
-            <ViewErrorBoundary
-              key={activeView}
-              onClearMemory={() => useBenchStore.getState().clearAllData()}
-            >
-              <motion.div
-                key={activeView}
-                animate={{ opacity: 1, y: 0 }}
-                className="h-full w-full"
-                initial={{ opacity: 0, y: 6 }}
-                transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
-              >
-                <ViewCanvasPlaceholder viewId={activeView} />
-              </motion.div>
-            </ViewErrorBoundary>
-          </main>
+                <main className="relative h-full w-full">
+                  <ViewErrorBoundary
+                    key={activeView}
+                    onClearMemory={() => useBenchStore.getState().clearAllData()}
+                  >
+                    <motion.div
+                      key={activeView}
+                      animate={{ opacity: 1, y: 0 }}
+                      className="h-full w-full"
+                      initial={{ opacity: 0, y: 6 }}
+                      transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
+                    >
+                      <ViewCanvasPlaceholder viewId={activeView} />
+                    </motion.div>
+                  </ViewErrorBoundary>
+                </main>
 
-          <DrawerDockHandle />
-          <RightDrawer />
+                <DrawerDockHandle />
+                <RightDrawer />
+              </>
+            ) : (
+              <OnboardingGateView />
+            )}
+          </ZoomWashTransition>
         </GravityStars>
       </TooltipProvider>
     </MotionConfig>

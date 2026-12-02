@@ -1,20 +1,10 @@
-import { Fragment, useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import {
   AlertTriangle,
-  Check,
-  CheckCircle2,
   Download,
   FileCheck2,
-  FileJson,
-  FileSpreadsheet,
-  GitCompare,
-  Hash,
-  History,
-  Map as MapIcon,
   Settings,
-  ShieldAlert,
   SlidersHorizontal,
-  Table2,
   Trash2,
   Upload,
   Wifi,
@@ -34,11 +24,10 @@ import {
   SheetHeader,
   SheetTitle,
 } from '@/components/ui/sheet';
-import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
-import type { ViewId, ViewReadiness } from '@/core/types';
 import { cn } from '@/lib/utils';
 import { type RightDrawerTab, useBenchStore } from '@/store/useBenchStore';
 import { FolderDropUpload } from './FolderDropUpload';
+import { LinearUploadChecklist } from './LinearUploadChecklist';
 import { RollingCount } from './RollingCount';
 
 const MIN_DRAWER_PX = 420;
@@ -54,28 +43,6 @@ const DRAWER_TABS: Array<{ id: RightDrawerTab; label: string; icon: React.ReactN
   { id: 'settings', label: 'Settings', icon: <Settings className="h-4 w-4" /> },
 ];
 
-const VIEW_ICONS: Record<ViewId, React.ReactNode> = {
-  'map-replay': <MapIcon className="h-4 w-4" />,
-  matrix: <Table2 className="h-4 w-4" />,
-  tradeoffs: <GitCompare className="h-4 w-4" />,
-  'fault-lab': <ShieldAlert className="h-4 w-4" />,
-  'audit-log': <History className="h-4 w-4" />,
-};
-
-function summarizeMissingFiles(item: ViewReadiness): string {
-  if (item.missingRequiredFiles.length > 0) {
-    const [first, ...rest] = item.missingRequiredFiles;
-    return rest.length === 0 ? `Missing ${first}` : `Missing ${first} + ${rest.length} more`;
-  }
-  if (item.missingAnyOfFiles.length > 0) {
-    const [first, ...rest] = item.missingAnyOfFiles;
-    return rest.length === 0
-      ? `Needs ${first}`
-      : `Needs ${first} or ${rest.length} other${rest.length > 1 ? 's' : ''}`;
-  }
-  return 'Waiting for input';
-}
-
 export function RightDrawer() {
   const drawerOpen = useBenchStore((s) => s.drawerOpen);
   const setDrawerOpen = useBenchStore((s) => s.setDrawerOpen);
@@ -83,20 +50,19 @@ export function RightDrawer() {
   const setDrawerTab = useBenchStore((s) => s.setDrawerTab);
   const drawerWidthPx = useBenchStore((s) => s.drawerWidthPx);
   const setDrawerWidthPx = useBenchStore((s) => s.setDrawerWidthPx);
-  const activeView = useBenchStore((s) => s.activeView);
 
   const cleanStore = useBenchStore((s) => s.cleanStore);
   const readiness = useBenchStore((s) => s.readiness);
+  const activeFault = useBenchStore((s) => s.activeFault);
+  const resetToCleanState = useBenchStore((s) => s.resetToCleanState);
   const schemaErrors = useBenchStore((s) => s.schemaErrors);
   const dismissSchemaErrors = useBenchStore((s) => s.dismissSchemaErrors);
   const skippedNonDataCount = useBenchStore((s) => s.skippedNonDataCount);
   const ignoredAuxiliaryFiles = useBenchStore((s) => s.ignoredAuxiliaryFiles);
   const lastLoadTotalMs = useBenchStore((s) => s.lastLoadTotalMs);
-  const lastReplacedKeys = useBenchStore((s) => s.lastReplacedKeys);
   const isIngesting = useBenchStore((s) => s.isIngesting);
   const uploadResetKey = useBenchStore((s) => s.uploadResetKey);
   const ingestFiles = useBenchStore((s) => s.ingestFiles);
-  const removeDataset = useBenchStore((s) => s.removeDataset);
   const clearAllData = useBenchStore((s) => s.clearAllData);
 
   const theme = useBenchStore((s) => s.theme);
@@ -110,7 +76,6 @@ export function RightDrawer() {
   const tabPillId = `drawer-tab-pill-${useId()}`;
   const [isResizing, setIsResizing] = useState(false);
   const [confirmClearAll, setConfirmClearAll] = useState(false);
-  const [copyFeedback, setCopyFeedback] = useState<{ key: string; ok: boolean } | null>(null);
 
   const popupRef = useRef<HTMLDivElement>(null);
   const resizerRef = useRef<HTMLDivElement>(null);
@@ -118,11 +83,11 @@ export function RightDrawer() {
   const liveWidthRef = useRef(drawerWidthPx);
   const dragStartRef = useRef<{ pointerId: number; x: number; startWidth: number } | null>(null);
   const rafRef = useRef<number | null>(null);
-  const copyTimerRef = useRef<number | null>(null);
 
   const manifestEntries = Object.values(cleanStore.manifest);
+  const totalLoadedCount =
+    manifestEntries.length + cleanStore.customCsvs.length + cleanStore.customJsons.length;
   const readyViewCount = readiness.filter((r) => r.ready).length;
-  const replacedSet = new Set(lastReplacedKeys);
 
   const getMaxWidthPx = () =>
     typeof window === 'undefined'
@@ -166,9 +131,6 @@ export function RightDrawer() {
     return () => {
       if (rafRef.current !== null) {
         cancelAnimationFrame(rafRef.current);
-      }
-      if (copyTimerRef.current !== null) {
-        window.clearTimeout(copyTimerRef.current);
       }
     };
   }, []);
@@ -262,30 +224,6 @@ export function RightDrawer() {
     }
   };
 
-  const handleCopySha = async (key: string, sha256: string) => {
-    const showFeedback = (ok: boolean) => {
-      if (copyTimerRef.current !== null) {
-        window.clearTimeout(copyTimerRef.current);
-      }
-      setCopyFeedback({ key, ok });
-      copyTimerRef.current = window.setTimeout(() => {
-        setCopyFeedback((current) => (current?.key === key ? null : current));
-        copyTimerRef.current = null;
-      }, 1500);
-    };
-
-    try {
-      if (!navigator.clipboard?.writeText) {
-        showFeedback(false);
-        return;
-      }
-      await navigator.clipboard.writeText(sha256);
-      showFeedback(true);
-    } catch {
-      showFeedback(false);
-    }
-  };
-
   const maxWidthPx = getMaxWidthPx();
   const visibleSchemaErrors = schemaErrors.slice(0, MAX_VISIBLE_SCHEMA_ERRORS);
   const suppressedErrorCount = schemaErrors.length - visibleSchemaErrors.length;
@@ -341,37 +279,45 @@ export function RightDrawer() {
           />
         </div>
 
-        {/* Anchored Observatory Header */}
-        <SheetHeader className="flex-row items-center justify-between gap-3 border-b border-border bg-background/60 px-6 py-4">
-          <div className="flex min-w-0 items-center gap-3">
-            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-brand/40 bg-brand/12 text-brand">
+        {/* Compact Collapsible Inspector Header */}
+        <SheetHeader className="flex-row items-center justify-between gap-3 border-b border-border bg-background/70 px-5 py-3.5">
+          <div className="flex min-w-0 items-center gap-2.5">
+            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-brand/40 bg-brand/12 text-brand">
               <SlidersHorizontal className="h-4 w-4" />
             </div>
-            <SheetTitle className="truncate font-display text-base font-semibold tracking-tight text-foreground">
-              Data &amp; Control
-            </SheetTitle>
-            <SheetDescription className="sr-only">
-              Data &amp; Control drawer
-            </SheetDescription>
+            <div className="min-w-0">
+              <SheetTitle className="truncate font-display text-sm font-bold tracking-tight text-foreground">
+                Workspace Control
+              </SheetTitle>
+              <SheetDescription className="truncate font-mono text-xs text-muted-foreground tabular-nums">
+                {totalLoadedCount} file{totalLoadedCount === 1 ? '' : 's'} · {readyViewCount}/{readiness.length} views
+                {lastLoadTotalMs !== null ? ` · ${lastLoadTotalMs.toFixed(1)}ms` : ''}
+              </SheetDescription>
+            </div>
           </div>
-          <SheetClose
-            render={
-              <Button
-                aria-label="Close Data & Control drawer"
-                className="h-10 w-10 shrink-0 rounded-full text-muted-foreground transition-colors hover:bg-brand/12 hover:text-brand"
-                size="icon"
-                title="Close Data & Control (Esc or Ctrl+.)"
-                type="button"
-                variant="ghost"
-              />
-            }
-          >
-            <X className="h-4 w-4" />
-          </SheetClose>
+          <div className="flex shrink-0 items-center gap-1.5">
+            <span className="hidden rounded border border-border/80 bg-background/70 px-1.5 py-0.5 font-mono text-xs text-muted-foreground sm:inline-block">
+              Ctrl+.
+            </span>
+            <SheetClose
+              render={
+                <Button
+                  aria-label="Close Data & Control drawer"
+                  className="h-9 w-9 shrink-0 rounded-lg text-muted-foreground transition-colors hover:bg-brand/12 hover:text-brand"
+                  size="icon"
+                  title="Collapse panel (Esc or Ctrl+.)"
+                  type="button"
+                  variant="ghost"
+                />
+              }
+            >
+              <X className="h-4 w-4" />
+            </SheetClose>
+          </div>
         </SheetHeader>
 
-        {/* High-contrast Vice Segmented Switcher */}
-        <div className="border-b border-border/80 px-6 py-3.5">
+        {/* Compact Segmented Switcher */}
+        <div className="border-b border-border/80 px-5 py-2.5">
           <div
             aria-label="Drawer sections"
             className="grid w-full grid-cols-3 gap-1 rounded-full border border-border bg-background/85 p-1"
@@ -388,7 +334,7 @@ export function RightDrawer() {
                   aria-controls={`drawer-panel-${tab.id}`}
                   aria-selected={isActive}
                   className={cn(
-                    'relative z-10 flex min-h-10 cursor-pointer items-center justify-center gap-2 rounded-full px-3.5 py-2 font-display text-sm font-semibold transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                    'relative z-10 flex min-h-9 cursor-pointer items-center justify-center gap-1.5 rounded-full px-3 py-1.5 font-display text-xs font-semibold transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:text-sm',
                     isActive
                       ? 'text-on-brand'
                       : 'text-muted-foreground hover:bg-brand/10 hover:text-foreground'
@@ -407,7 +353,7 @@ export function RightDrawer() {
                       transition={shouldReduceMotion ? { duration: 0 } : TAB_SPRING}
                     />
                   )}
-                  <span className="relative z-10 flex items-center gap-2">
+                  <span className="relative z-10 flex items-center gap-1.5">
                     {tab.icon}
                     {tab.label}
                   </span>
@@ -417,359 +363,103 @@ export function RightDrawer() {
           </div>
         </div>
 
-        {/* Container-query adaptive workspace */}
-        <div className="@container min-h-0 flex-1 overflow-y-auto">
+        {/* Focused Single-Column Control Panel */}
+        <div className="min-h-0 flex-1 overflow-y-auto">
           {drawerTab === 'data' && (
             <motion.div
               key="tab-data"
               animate={{ opacity: 1, y: 0 }}
               aria-labelledby="drawer-tab-data"
-              className="grid grid-cols-1 gap-6 p-6 @xl:grid-cols-2 @xl:items-start"
+              className="space-y-5 px-5 py-4"
               id="drawer-panel-data"
               initial={shouldReduceMotion ? { opacity: 1 } : { opacity: 0, y: 6 }}
               role="tabpanel"
               transition={{ duration: 0.18, ease: PANEL_EASE }}
             >
-              {/* Full-span Forensic Telemetry Peak */}
-              <div className="col-span-full grid grid-cols-3 divide-x divide-border/80 overflow-hidden rounded-xl border border-border bg-background/80">
-                <div className="min-w-0 px-4 py-3.5">
-                  <div className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-                    Datasets
-                  </div>
-                  <div className="mt-1.5 flex items-baseline gap-1 font-mono tabular-nums">
-                    <span className="text-xl font-semibold leading-none text-foreground">
-                      <RollingCount value={manifestEntries.length} />
+              {/* Priority Schema Errors */}
+              {schemaErrors.length > 0 && (
+                <section
+                  aria-live="assertive"
+                  className="min-w-0 space-y-2.5 rounded-xl border border-destructive/50 bg-destructive/10 p-3.5"
+                  role="alert"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-destructive-ink">
+                      <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
+                      Schema Errors ({schemaErrors.length})
                     </span>
-                    <span className="text-xs text-muted-foreground">/15</span>
-                  </div>
-                </div>
-
-                <div className="min-w-0 px-4 py-3.5">
-                  <div className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-                    Modules Ready
-                  </div>
-                  <div className="mt-1.5 flex items-baseline gap-1 font-mono tabular-nums">
-                    <span
-                      className={cn(
-                        'text-xl font-semibold leading-none',
-                        readyViewCount === readiness.length ? 'text-brand' : 'text-foreground'
-                      )}
+                    <button
+                      aria-label="Dismiss schema errors"
+                      className="inline-flex h-8 w-8 items-center justify-center rounded-md text-destructive-ink/80 transition-colors hover:bg-destructive/15 hover:text-destructive-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                      onClick={dismissSchemaErrors}
+                      type="button"
                     >
-                      <RollingCount value={readyViewCount} />
-                    </span>
-                    <span className="text-xs text-muted-foreground">/{readiness.length}</span>
+                      <X className="h-3.5 w-3.5" />
+                    </button>
                   </div>
-                </div>
+                  <ul className="max-h-60 space-y-1.5 overflow-y-auto pr-1 text-xs">
+                    {visibleSchemaErrors.map((err, idx) => (
+                      <li
+                        key={`${err.fileName}-${idx}`}
+                        className="min-w-0 rounded-lg border border-destructive/25 bg-background/90 px-3 py-2 font-mono text-xs"
+                      >
+                        <div className="break-all font-semibold text-destructive-ink">
+                          {err.fileName}
+                          {err.rowNumber !== null ? ` · row ${err.rowNumber}` : ''}
+                          {err.columnName ? ` · col "${err.columnName}"` : ''}
+                        </div>
+                        <div className="mt-0.5 break-words font-sans text-muted-foreground">
+                          {err.message}
+                        </div>
+                      </li>
+                    ))}
+                    {suppressedErrorCount > 0 && (
+                      <li className="rounded-lg border border-destructive/25 bg-background/70 px-3 py-1.5 font-mono text-xs text-destructive-ink tabular-nums">
+                        +{suppressedErrorCount.toLocaleString()} more validation errors suppressed
+                      </li>
+                    )}
+                  </ul>
+                </section>
+              )}
 
-                <div className="min-w-0 px-4 py-3.5">
-                  <div className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-                    Parse Latency
-                  </div>
-                  <div className="mt-1.5 font-mono tabular-nums">
-                    {lastLoadTotalMs !== null ? (
-                      <span className="text-xl font-semibold leading-none text-foreground">
-                        {lastLoadTotalMs.toFixed(1)}
-                        <span className="ml-1 text-xs font-normal text-muted-foreground">
-                          ms
-                        </span>
+              {/* Compact Quick Drop / File Picker */}
+              <section className="space-y-2">
+                <FolderDropUpload
+                  key={uploadResetKey}
+                  compact
+                  disabled={isIngesting}
+                  onFilesIngest={ingestFiles}
+                />
+
+                {(skippedNonDataCount > 0 || ignoredAuxiliaryFiles.length > 0) && (
+                  <div className="flex flex-wrap gap-1.5 text-[11px] text-muted-foreground">
+                    {skippedNonDataCount > 0 && (
+                      <span className="rounded-md border border-border/70 bg-background/70 px-2 py-0.5 font-mono tabular-nums">
+                        Skipped {skippedNonDataCount} non-data
                       </span>
-                    ) : (
-                      <span className="text-base font-medium leading-none text-muted-foreground">
-                        null
+                    )}
+                    {ignoredAuxiliaryFiles.length > 0 && (
+                      <span className="rounded-md border border-border/70 bg-background/70 px-2 py-0.5 font-mono tabular-nums">
+                        Ignored {ignoredAuxiliaryFiles.length} auxiliary JSON
                       </span>
                     )}
                   </div>
-                </div>
-              </div>
-
-              {/* Left Column: Priority Alerts + Quiet Ingestion Bay */}
-              <div className="min-w-0 space-y-5">
-                {schemaErrors.length > 0 && (
-                  <section
-                    aria-live="assertive"
-                    className="min-w-0 space-y-2.5 rounded-xl border border-destructive/50 bg-destructive/10 p-4"
-                    role="alert"
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-destructive">
-                        <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
-                        Schema Errors ({schemaErrors.length})
-                      </span>
-                      <button
-                        aria-label="Dismiss schema errors"
-                        className="inline-flex h-8 w-8 items-center justify-center rounded-md text-destructive/80 transition-colors hover:bg-destructive/15 hover:text-destructive focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                        onClick={dismissSchemaErrors}
-                        type="button"
-                      >
-                        <X className="h-3.5 w-3.5" />
-                      </button>
-                    </div>
-                    <ul className="max-h-72 space-y-2 overflow-y-auto pr-1 text-xs">
-                      {visibleSchemaErrors.map((err, idx) => (
-                        <li
-                          key={`${err.fileName}-${idx}`}
-                          className="min-w-0 rounded-lg border border-destructive/25 bg-background/90 px-3 py-2 font-mono text-xs"
-                        >
-                          <div className="break-all font-semibold text-destructive">
-                            {err.fileName}
-                            {err.rowNumber !== null ? ` · row ${err.rowNumber}` : ''}
-                            {err.columnName ? ` · col "${err.columnName}"` : ''}
-                          </div>
-                          <div className="mt-1 break-words font-sans text-muted-foreground">
-                            {err.message}
-                          </div>
-                        </li>
-                      ))}
-                      {suppressedErrorCount > 0 && (
-                        <li className="rounded-lg border border-destructive/25 bg-background/70 px-3 py-2 font-mono text-xs text-destructive tabular-nums">
-                          +{suppressedErrorCount.toLocaleString()} more validation errors suppressed
-                        </li>
-                      )}
-                    </ul>
-                  </section>
                 )}
+              </section>
 
-                <section className="space-y-3">
-                  <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-                    Artifacts Input
-                  </h3>
-
-                  <FolderDropUpload
-                    key={uploadResetKey}
-                    disabled={isIngesting}
-                    onFilesIngest={ingestFiles}
-                  />
-
-                  {(skippedNonDataCount > 0 || ignoredAuxiliaryFiles.length > 0) && (
-                    <div className="flex flex-wrap gap-2 pt-0.5 text-[11px] text-muted-foreground">
-                      {skippedNonDataCount > 0 && (
-                        <span className="rounded-md border border-border/70 bg-background/70 px-2 py-0.5 font-mono tabular-nums">
-                          Skipped {skippedNonDataCount} non-data
-                        </span>
-                      )}
-                      {ignoredAuxiliaryFiles.length > 0 && (
-                        <span className="rounded-md border border-border/70 bg-background/70 px-2 py-0.5 font-mono tabular-nums">
-                          Ignored {ignoredAuxiliaryFiles.length} auxiliary JSON
-                        </span>
-                      )}
-                    </div>
-                  )}
-                </section>
-              </div>
-
-              {/* Right Column: Module Readiness + Forensic Integrity Ledger */}
-              <div className="min-w-0 space-y-5">
-                <section className="space-y-3">
+              {/* Dataset Slots (Linear Checklist) */}
+              <div className="space-y-5">
+                <section className="space-y-2.5">
                   <div className="flex items-center justify-between gap-2">
                     <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-                      Module Readiness
+                      Dataset Slots
                     </h3>
                     <span className="font-mono text-xs text-muted-foreground tabular-nums">
-                      {readyViewCount}/{readiness.length} unlocked
+                      <RollingCount value={totalLoadedCount} /> loaded
                     </span>
                   </div>
 
-                  <div className="divide-y divide-border/70 overflow-hidden rounded-xl border border-border/80 bg-background/55">
-                    {readiness.map((item) => {
-                      const isCurrentView = item.viewId === activeView;
-                      return (
-                        <div
-                          key={item.viewId}
-                          className={cn(
-                            'min-w-0 space-y-2 px-4 py-3 transition-colors duration-150 hover:bg-brand/[0.05]',
-                            isCurrentView && 'bg-card'
-                          )}
-                        >
-                          <div className="flex items-center justify-between gap-2">
-                            <div className="flex min-w-0 items-center gap-2.5">
-                              <span
-                                className={cn(
-                                  'flex h-7 w-7 shrink-0 items-center justify-center rounded-md border',
-                                  item.ready
-                                    ? 'border-brand/40 bg-brand/10 text-brand'
-                                    : isCurrentView
-                                      ? 'border-border bg-background text-foreground'
-                                      : 'border-border/80 bg-background/60 text-muted-foreground'
-                                )}
-                              >
-                                {VIEW_ICONS[item.viewId]}
-                              </span>
-                              <span
-                                className={cn(
-                                  'truncate text-sm',
-                                  isCurrentView
-                                    ? 'font-semibold text-foreground'
-                                    : 'font-medium text-foreground/90'
-                                )}
-                              >
-                                {item.label}
-                              </span>
-                            </div>
-                            {item.ready ? (
-                              <Badge
-                                className="h-auto shrink-0 gap-1 border-brand/35 bg-brand/10 px-2.5 py-0.5 text-xs text-brand"
-                                variant="outline"
-                              >
-                                <CheckCircle2 className="h-3.5 w-3.5" />
-                                Ready
-                              </Badge>
-                            ) : (
-                              <span className="shrink-0 text-xs font-medium text-muted-foreground">
-                                Needs input
-                              </span>
-                            )}
-                          </div>
-
-                          {!item.ready && isCurrentView && (
-                            <div className="flex flex-wrap items-center gap-1.5 pl-9">
-                              {item.missingRequiredFiles.map((f) => (
-                                <Badge
-                                  key={f}
-                                  className="h-auto max-w-full whitespace-normal break-all border-border bg-background/90 px-2 py-0.5 font-mono text-xs text-foreground/90"
-                                  variant="outline"
-                                >
-                                  {f}
-                                </Badge>
-                              ))}
-                              {item.missingAnyOfFiles.map((f, idx) => (
-                                <Fragment key={f}>
-                                  {idx > 0 && (
-                                    <span className="text-xs text-muted-foreground">or</span>
-                                  )}
-                                  <Badge
-                                    className="h-auto max-w-full whitespace-normal break-all border-border bg-background/90 px-2 py-0.5 font-mono text-xs text-foreground/90"
-                                    variant="outline"
-                                  >
-                                    {f}
-                                  </Badge>
-                                </Fragment>
-                              ))}
-                            </div>
-                          )}
-
-                          {!item.ready && !isCurrentView && (
-                            <p className="truncate pl-9 font-mono text-xs text-muted-foreground">
-                              {summarizeMissingFiles(item)}
-                            </p>
-                          )}
-                        </div>
-                      );
-                    })}
-                  </div>
-                </section>
-
-                <section className="space-y-3">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-                      Integrity Manifest ({manifestEntries.length})
-                    </h3>
-                    {manifestEntries.length > 0 && (
-                      <span className="inline-flex items-center gap-1 text-xs font-medium text-brand">
-                        <FileCheck2 className="h-4 w-4" />
-                        SHA-256 verified
-                      </span>
-                    )}
-                  </div>
-
-                  {manifestEntries.length === 0 ? (
-                    <div className="rounded-xl border border-dashed border-border/80 bg-background/40 px-4 py-6 text-center font-mono text-xs text-muted-foreground">
-                      null — awaiting benchmark files
-                    </div>
-                  ) : (
-                    <div className="divide-y divide-border/70 overflow-hidden rounded-xl border border-border/80 bg-background/60">
-                      {manifestEntries.map((entry) => {
-                        const isCsv = entry.fileName.toLowerCase().endsWith('.csv');
-                        const isUpdated = replacedSet.has(entry.key);
-                        const feedback = copyFeedback?.key === entry.key ? copyFeedback : null;
-                        return (
-                          <div
-                            key={entry.key}
-                            className="min-w-0 space-y-2 px-4 py-3 transition-colors duration-150 hover:bg-brand/[0.05]"
-                          >
-                            <div className="flex min-w-0 items-center justify-between gap-2">
-                              <div className="flex min-w-0 flex-1 items-center gap-2.5">
-                                <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-border bg-card text-muted-foreground">
-                                  {isCsv ? (
-                                    <FileSpreadsheet className="h-4 w-4 text-brand" />
-                                  ) : (
-                                    <FileJson className="h-4 w-4 text-foreground/75" />
-                                  )}
-                                </div>
-                                <span
-                                  className="min-w-0 truncate font-mono text-sm font-semibold text-foreground"
-                                  title={entry.fileName}
-                                >
-                                  {entry.fileName}
-                                </span>
-                                {isUpdated && (
-                                  <Badge
-                                    className="h-auto shrink-0 border-brand/40 bg-brand/10 px-2 py-0 text-xs text-brand"
-                                    variant="outline"
-                                  >
-                                    Updated
-                                  </Badge>
-                                )}
-                              </div>
-
-                              <button
-                                aria-label={`Remove ${entry.fileName} from memory`}
-                                className="inline-flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-destructive/10 hover:text-destructive focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                                onClick={() => removeDataset(entry.key)}
-                                title={`Remove ${entry.fileName}`}
-                                type="button"
-                              >
-                                <X className="h-4 w-4" />
-                              </button>
-                            </div>
-
-                            <div className="flex flex-wrap items-center justify-between gap-2 pl-9">
-                              <div className="flex items-center gap-1.5 whitespace-nowrap font-mono text-xs text-muted-foreground tabular-nums">
-                                <span>{entry.rowCount.toLocaleString()} rows</span>
-                                <span>·</span>
-                                <span>{entry.loadMs.toFixed(1)} ms</span>
-                              </div>
-
-                              <Tooltip>
-                                <TooltipTrigger
-                                  render={
-                                    <button
-                                      aria-label={`Copy full SHA-256 checksum for ${entry.fileName}`}
-                                      className="inline-flex min-h-8 shrink-0 cursor-pointer items-center gap-1 rounded-md border border-border bg-card px-2.5 py-1 font-mono text-xs text-muted-foreground transition-colors hover:border-brand/55 hover:bg-brand/10 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                                      onClick={() => void handleCopySha(entry.key, entry.sha256)}
-                                      type="button"
-                                    />
-                                  }
-                                >
-                                  {feedback?.ok === true ? (
-                                    <>
-                                      <Check className="h-3.5 w-3.5 text-brand" />
-                                      Copied
-                                    </>
-                                  ) : feedback?.ok === false ? (
-                                    <>
-                                      <AlertTriangle className="h-3.5 w-3.5 text-destructive" />
-                                      Use tooltip
-                                    </>
-                                  ) : (
-                                    <>
-                                      <Hash className="h-3.5 w-3.5" />
-                                      {entry.sha256.slice(0, 8)}
-                                    </>
-                                  )}
-                                </TooltipTrigger>
-                                <TooltipContent
-                                  className="max-w-xs break-all font-mono text-xs"
-                                  side="left"
-                                >
-                                  {entry.sha256}
-                                </TooltipContent>
-                              </Tooltip>
-                            </div>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  )}
+                  <LinearUploadChecklist compact />
                 </section>
               </div>
             </motion.div>
@@ -790,10 +480,45 @@ export function RightDrawer() {
                 <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
                   Publication Export Pipeline
                 </h3>
-                <Badge className="h-auto px-2.5 py-0.5 text-xs" variant="outline">
-                  Pending Canvas View
+                <Badge
+                  className={cn(
+                    'h-auto px-2.5 py-0.5 text-xs',
+                    activeFault && 'border-destructive/50 bg-destructive/15 text-destructive-ink'
+                  )}
+                  variant="outline"
+                >
+                  {activeFault ? 'Export Locked' : 'Pending Canvas View'}
                 </Badge>
               </div>
+
+              {activeFault && (
+                <div
+                  className="space-y-2.5 rounded-xl border border-destructive/50 bg-destructive/10 p-4 text-xs text-destructive-ink"
+                  role="alert"
+                >
+                  <div className="flex items-start gap-2">
+                    <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+                    <div className="min-w-0 space-y-1">
+                      <p className="font-semibold">
+                        Export Locked during active Fault Simulation ({activeFault})
+                      </p>
+                      <p className="text-muted-foreground">
+                        Reset working data to clean verified state before exporting publication
+                        figures or .data.json sidecars.
+                      </p>
+                    </div>
+                  </div>
+                  <Button
+                    className="h-8"
+                    onClick={resetToCleanState}
+                    size="sm"
+                    type="button"
+                    variant="destructive"
+                  >
+                    Reset to Clean State
+                  </Button>
+                </div>
+              )}
 
               <div className="divide-y divide-border/70 overflow-hidden rounded-xl border border-border/80 bg-background/60">
                 <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3.5">
@@ -925,13 +650,13 @@ export function RightDrawer() {
                       variant="destructive"
                     >
                       <Trash2 className="h-3.5 w-3.5" />
-                      Confirm Clear ({manifestEntries.length})
+                      Confirm Clear ({totalLoadedCount})
                     </Button>
                   </div>
                 ) : (
                   <Button
                     className="min-h-9 shrink-0 gap-2"
-                    disabled={manifestEntries.length === 0}
+                    disabled={totalLoadedCount === 0}
                     onClick={() => setConfirmClearAll(true)}
                     size="sm"
                     type="button"

@@ -10,12 +10,15 @@ const HANDLE_SPRING = { stiffness: 420, damping: 22, mass: 0.72, type: 'spring' 
 export function DrawerDockHandle() {
   const drawerOpen = useBenchStore((s) => s.drawerOpen);
   const setDrawerOpen = useBenchStore((s) => s.setDrawerOpen);
-  const manifest = useBenchStore((s) => s.cleanStore.manifest);
+  const cleanStore = useBenchStore((s) => s.cleanStore);
   const schemaErrors = useBenchStore((s) => s.schemaErrors);
   const shouldReduceMotion = useReducedMotion();
   const [isHovered, setIsHovered] = useState(false);
 
-  const loadedCount = Object.keys(manifest).length;
+  const loadedCount =
+    Object.keys(cleanStore.manifest).length +
+    cleanStore.customCsvs.length +
+    cleanStore.customJsons.length;
   const errorCount = schemaErrors.length;
   const hasErrors = errorCount > 0;
 
@@ -26,18 +29,17 @@ export function DrawerDockHandle() {
           key="drawer-dock-handle"
           aria-label={`Open Data & Control (${loadedCount} loaded${hasErrors ? `, ${errorCount} schema error${errorCount > 1 ? 's' : ''}` : ''})`}
           className={cn(
-            'group fixed bottom-5 right-5 z-40 flex cursor-pointer items-center gap-3 rounded-full border border-border bg-card/95 px-4 py-2.5 shadow-2xl ring-1 ring-inset ring-foreground/[0.04] backdrop-blur-md',
-            'xl:bottom-auto xl:-right-3.5 xl:top-1/2 xl:-translate-y-1/2 xl:gap-3 xl:rounded-l-2xl xl:rounded-r-none xl:border-r-0 xl:py-3.5 xl:pl-4 xl:pr-8',
-            'min-h-12 transition-colors duration-200 hover:border-brand/70 hover:bg-card xl:hover:shadow-[0_14px_34px_-10px_rgba(255,79,167,0.34)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+            'group fixed bottom-5 right-5 z-40 flex cursor-pointer items-center gap-2.5 rounded-full border border-border bg-card/95 px-3.5 py-2 shadow-2xl ring-1 ring-inset ring-foreground/[0.04] backdrop-blur-md',
+            'min-h-11 transition-colors duration-200 hover:border-brand/70 hover:bg-card focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
             hasErrors && 'border-destructive/80 hover:border-destructive'
           )}
-          initial={shouldReduceMotion ? { opacity: 0 } : { opacity: 0, x: 28 }}
+          initial={shouldReduceMotion ? { opacity: 0 } : { opacity: 0, y: 16 }}
           animate={
             shouldReduceMotion
               ? { opacity: 1 }
-              : { opacity: 1, x: isHovered ? -14 : 0 }
+              : { opacity: 1, y: isHovered ? -2 : 0 }
           }
-          exit={shouldReduceMotion ? { opacity: 0 } : { opacity: 0, x: 28 }}
+          exit={shouldReduceMotion ? { opacity: 0 } : { opacity: 0, y: 16 }}
           onClick={() => setDrawerOpen(true)}
           onHoverEnd={() => setIsHovered(false)}
           onHoverStart={() => setIsHovered(true)}
@@ -81,7 +83,7 @@ export function DrawerDockHandle() {
             </kbd>
             {hasErrors && (
               <span
-                className="inline-flex items-center gap-1 rounded-md bg-destructive px-2 py-0.5 font-mono text-xs font-semibold text-white tabular-nums"
+                className="inline-flex items-center gap-1 rounded-md border border-destructive/50 bg-destructive/15 px-2 py-0.5 font-mono text-xs font-semibold text-destructive-ink tabular-nums"
                 title={`${errorCount} schema error${errorCount > 1 ? 's' : ''}`}
               >
                 <AlertTriangle className="h-3.5 w-3.5" />

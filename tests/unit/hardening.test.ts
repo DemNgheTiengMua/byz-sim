@@ -165,17 +165,6 @@ describe('Hardening regression checks', () => {
     });
     expect(useBenchStore.getState().drawerWidthPx).toBe(640);
 
-    // SHA-256 copy button does not claim "Copied" when navigator.clipboard is unavailable.
-    const shaBtn = Array.from(document.querySelectorAll('button')).find((b) =>
-      b.getAttribute('aria-label')?.includes('Copy full SHA-256 checksum')
-    );
-    expect(shaBtn).toBeTruthy();
-    await act(async () => {
-      shaBtn!.click();
-    });
-    expect(shaBtn!.textContent).toContain('Use tooltip');
-    expect(shaBtn!.textContent).not.toContain('Copied');
-
     act(() => root.unmount());
   });
 });

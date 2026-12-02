@@ -1,4 +1,4 @@
-import type { DatasetKey, ViewId } from './types';
+import type { DatasetKey, UploadSlotSpec, ViewId } from './types';
 
 export const MAX_UPLOAD_BYTES = 25 * 1024 * 1024; // 25 MB safety guard
 
@@ -53,18 +53,133 @@ export const VIEW_SPECS: ViewSpecMeta[] = [
   },
   {
     id: 'fault-lab',
-    label: 'Fault Lab',
+    label: 'Integrity',
     requiredKeys: [],
-    requiredAnyOf: ['tier1', 'exact_twin', 'breaking_point', 'clean_grid', 'f_manifest'],
-    optionalKeys: ['exact_twin_price'],
-  },
-  {
-    id: 'audit-log',
-    label: 'Audit Log',
-    requiredKeys: [],
+    requiredAnyOf: Object.keys(DATASET_FILENAMES) as DatasetKey[],
     optionalKeys: [],
   },
 ];
+
+export const CORE_REQUIRED_KEYS: DatasetKey[] = [
+  'sensors_geojson',
+  'tier1',
+  'exact_twin',
+  'clean_grid',
+];
+
+export const UPLOAD_SLOTS: UploadSlotSpec[] = [
+  {
+    id: 'sensors_geojson',
+    targetSlot: 'sensors_geojson',
+    acceptKeys: ['sensors_geojson'],
+    title: 'Network Sensors Map',
+    description: 'Point coordinates & client groups (.geojson)',
+    acceptedFormat: '.geojson',
+    requiredForViews: ['map-replay'],
+    optionalForViews: [],
+  },
+  {
+    id: 'corridor_meta',
+    targetSlot: 'corridor_stats',
+    acceptKeys: ['corridor_stats', 'partition_pa', 'partitions_compare'],
+    title: 'Corridor & Partition Stats',
+    description: 'Optional road corridor stats or partition layout (.json)',
+    acceptedFormat: '.json',
+    requiredForViews: [],
+    optionalForViews: ['map-replay'],
+  },
+  {
+    id: 'main_runs',
+    targetSlot: 'tier1',
+    acceptKeys: ['tier1'],
+    title: 'Main Experiment Runs',
+    description: 'Per-seed benchmark runs with aggregator, attack, ratio & error metrics (.csv)',
+    acceptedFormat: '.csv',
+    requiredForViews: ['tradeoffs'],
+    anyOfGroupForViews: { matrix: 'matrix-core' },
+    optionalForViews: [],
+  },
+  {
+    id: 'paired_runs',
+    targetSlot: 'exact_twin',
+    acceptKeys: ['exact_twin'],
+    title: 'Paired Clean vs. Attack Runs',
+    description: 'Matched clean/attack arms with train error, test error & attack_reached (.csv)',
+    acceptedFormat: '.csv',
+    requiredForViews: [],
+    anyOfGroupForViews: { matrix: 'matrix-core' },
+    optionalForViews: [],
+  },
+  {
+    id: 'noise_grid',
+    targetSlot: 'clean_grid',
+    acceptKeys: ['clean_grid'],
+    title: 'Natural Noise Grid',
+    description: 'Clean runs sweeping update noise levels (.csv)',
+    acceptedFormat: '.csv',
+    requiredForViews: ['tradeoffs'],
+    optionalForViews: [],
+  },
+  {
+    id: 'breaking_sweep',
+    targetSlot: 'breaking_point',
+    acceptKeys: ['breaking_point'],
+    title: 'Breaking-Point Ratio Sweep',
+    description: 'Runs sweeping attacker ratios against a clean baseline (.csv)',
+    acceptedFormat: '.csv',
+    requiredForViews: [],
+    anyOfGroupForViews: { matrix: 'matrix-core' },
+    optionalForViews: [],
+  },
+  {
+    id: 'ablation_grid',
+    targetSlot: 'ablation',
+    acceptKeys: ['ablation'],
+    title: 'Factor Ablation Grid',
+    description: 'Runs varying attack ratio & intensity factors (.csv)',
+    acceptedFormat: '.csv',
+    requiredForViews: [],
+    anyOfGroupForViews: { matrix: 'matrix-core' },
+    optionalForViews: [],
+  },
+  {
+    id: 'attacker_manifest',
+    targetSlot: 'f_manifest',
+    acceptKeys: ['f_manifest'],
+    title: 'Attacker Limit Manifest',
+    description: 'Expected attacker counts (f_used) and theoretical bounds per ratio (.csv)',
+    acceptedFormat: '.csv',
+    requiredForViews: [],
+    optionalForViews: ['matrix'],
+  },
+  {
+    id: 'g2_analysis',
+    targetSlot: 'g2_gate',
+    acceptKeys: ['g2_gate', 'gate_E_proof', 'local_gain', 'three_options', 'exact_twin_price'],
+    title: 'Holdout Gate & Proof Logs',
+    description: 'Optional statistical comparisons & local-gain summaries (.csv / .json)',
+    acceptedFormat: '.csv / .json',
+    requiredForViews: [],
+    optionalForViews: ['tradeoffs'],
+  },
+  {
+    id: 'custom_any',
+    targetSlot: 'custom',
+    acceptKeys: [],
+    title: 'Any Custom CSV or JSON',
+    description: 'Upload any experiment table or summary file (any filename) for Integrity checks & Paper Claim verification',
+    acceptedFormat: '.csv / .json',
+    requiredForViews: [],
+    optionalForViews: ['fault-lab'],
+  },
+];
+
+export function getSlotTitleByKey(key: DatasetKey): string {
+  const slot = UPLOAD_SLOTS.find(
+    (s) => s.targetSlot === key || s.acceptKeys.includes(key)
+  );
+  return slot?.title ?? DATASET_FILENAMES[key];
+}
 
 /**
  * 22 categorical colors strictly outside the [340deg, 20deg] crimson hue band
@@ -266,5 +381,10 @@ export const GLOSSARY_HINTS: Record<string, { title: string; definition: string 
     title: 'Missing Measurement (null)',
     definition:
       'Absent numeric values (such as out-of-bound bulyan runs or pending V4-06 grids) are always rendered as null, never 0.',
+  },
+  'Holdout Split': {
+    title: 'Independent Test Holdout',
+    definition:
+      'Evaluating a trained model on unseen held-out test samples rather than its own training split. Evaluating on training data makes accuracy look artificially better than real deployment.',
   },
 };

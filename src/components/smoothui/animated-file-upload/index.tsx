@@ -8,12 +8,16 @@ import { useCallback, useRef, useState } from "react";
 export interface AnimatedFileUploadProps {
   accept?: string;
   className?: string;
+  compact?: boolean;
   disabled?: boolean;
+  dragTitle?: string;
   maxSize?: number;
   multiple?: boolean;
   onFilesSelected: (files: File[]) => void;
   showFileList?: boolean;
   stateless?: boolean;
+  subtitle?: string;
+  title?: string;
 }
 
 /* ─────────────────────────────────────────────────────────
@@ -108,9 +112,13 @@ export default function AnimatedFileUpload({
   multiple = true,
   maxSize,
   className,
+  compact = false,
   disabled = false,
+  dragTitle = "Release to preview files",
   showFileList = true,
   stateless = false,
+  subtitle,
+  title = "Drop a folder or click to select files",
 }: AnimatedFileUploadProps) {
   const shouldReduceMotion = useReducedMotion();
   const inputRef = useRef<HTMLInputElement>(null);
@@ -255,7 +263,8 @@ export default function AnimatedFileUpload({
         }
         aria-label="File upload area. Drag and drop files or press to browse"
         className={cn(
-          "group/dz relative flex cursor-pointer flex-col items-center justify-center rounded-xl border border-dashed px-6 py-8",
+          "group/dz relative flex cursor-pointer flex-col items-center justify-center rounded-xl border border-dashed",
+          compact ? "px-4 py-5" : "px-6 py-8",
           "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2",
           "transition-all duration-200",
           isDragOver
@@ -277,18 +286,25 @@ export default function AnimatedFileUpload({
 
         <motion.p
           animate={shouldReduceMotion ? { opacity: 1 } : { opacity: 1, y: 0 }}
-          className="text-center font-medium text-base text-foreground"
+          className={cn(
+            "text-center font-medium text-foreground",
+            compact ? "text-sm" : "text-base"
+          )}
           initial={false}
           key={isDragOver ? "drop" : "idle"}
           transition={
             shouldReduceMotion ? { duration: 0 } : { duration: 0.15 }
           }
         >
-          {isDragOver ? "Drop files here" : "Drag & drop or click to upload"}
+          {isDragOver ? dragTitle : title}
         </motion.p>
-        <p className="mt-1.5 text-center text-sm text-muted-foreground">
-          {accept ? accept.replace(/,/g, ", ") : "Any file type"}
-          {maxSize ? ` \u2022 Max ${formatFileSize(maxSize)}` : null}
+        <p className="mt-1 text-pretty text-center text-xs text-muted-foreground sm:text-sm">
+          {subtitle ?? (
+            <>
+              {accept ? accept.replace(/,/g, ", ") : "Any file type"}
+              {maxSize ? ` \u2022 Max ${formatFileSize(maxSize)}` : null}
+            </>
+          )}
         </p>
       </motion.div>
 
