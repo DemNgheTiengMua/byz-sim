@@ -173,4 +173,74 @@ describe('Map Data Transforms (TDD Seam 1)', () => {
     expect(JSON.stringify(keyedOffline)).not.toContain('demo_key_123');
     expect(JSON.stringify(keyedOffline)).not.toMatch(/https?:\/\//i);
   });
+
+  it('uses OSM-verified San Diego curves with <= 60m error across all 716 sensors and Nearest-Neighbor fallback off-region', () => {
+    const geojson = loadSensorsFixture();
+    const polylines = buildCorridorPolylines(geojson, null);
+    const byFwy = new Map(polylines.features.map((f) => [f.properties.fwy, f.geometry.coordinates]));
+
+    expect(byFwy.get('I5-N')?.length ?? 0).toBeGreaterThanOrEqual(800);
+    expect(byFwy.get('I5-S')?.length ?? 0).toBeGreaterThanOrEqual(800);
+
+    const distToSegM = (px: number, py: number, ax: number, ay: number, bx: number, by: number) => {
+      const cosLat = Math.cos((py * Math.PI) / 180);
+      const dx = (bx - ax) * cosLat;
+      const dy = by - ay;
+      const denom = dx * dx + dy * dy;
+      const t = denom < 1e-18 ? 0 : Math.max(0, Math.min(1, ((px - ax) * cosLat * dx + (py - ay) * dy) / denom));
+      const qx = ax + t * (bx - ax);
+      const qy = ay + t * (by - ay);
+      const dLat = ((qy - py) * Math.PI) / 180;
+      const dLng = ((qx - px) * Math.PI) / 180;
+      const a = Math.sin(dLat / 2) ** 2 + Math.cos((py * Math.PI) / 180) * Math.cos((qy * Math.PI) / 180) * Math.sin(dLng / 2) ** 2;
+      return 2 * 6371000 * Math.asin(Math.min(1, Math.sqrt(a)));
+    };
+
+    const distsByFwy = new Map<string, number[]>();
+    for (const s of geojson.features) {
+      const coords = byFwy.get(s.properties.fwy) ?? [];
+      const [px, py] = s.geometry.coordinates;
+      let best = Number.POSITIVE_INFINITY;
+      for (let i = 0; i < coords.length - 1; i++) {
+        best = Math.min(best, distToSegM(px, py, coords[i][0], coords[i][1], coords[i + 1][0], coords[i + 1][1]));
+      }
+      expect(best).toBeLessThanOrEqual(60);
+      const bucket = distsByFwy.get(s.properties.fwy) ?? [];
+      bucket.push(best);
+      distsByFwy.set(s.properties.fwy, bucket);
+    }
+
+    for (const [, arr] of distsByFwy) {
+      arr.sort((a, b) => a - b);
+      expect(arr[Math.floor(arr.length / 2)]).toBeLessThanOrEqual(8);
+    }
+
+    // Custom off-region synthetic dataset named I5-N must NOT load San Diego geometry
+    const offRegionGeo: SensorsGeoJSON = {
+      type: 'FeatureCollection',
+      features: [
+        {
+          type: 'Feature',
+          geometry: { type: 'Point', coordinates: [-118.25, 34.02] },
+          properties: { id: 'la-1', fwy: 'I5-N', client: 'I5-N', lanes: 4, id2: 1, mean_daytime_2019: 100 },
+        },
+        {
+          type: 'Feature',
+          geometry: { type: 'Point', coordinates: [-118.24, 34.04] },
+          properties: { id: 'la-2', fwy: 'I5-N', client: 'I5-N', lanes: 4, id2: 2, mean_daytime_2019: 110 },
+        },
+        {
+          type: 'Feature',
+          geometry: { type: 'Point', coordinates: [-118.20, 34.05] },
+          properties: { id: 'la-3', fwy: 'I5-N', client: 'I5-N', lanes: 4, id2: 3, mean_daytime_2019: 120 },
+        },
+      ],
+    };
+    const fallbackLines = buildCorridorPolylines(offRegionGeo, null);
+    expect(fallbackLines.features[0].geometry.coordinates).toEqual([
+      [-118.25, 34.02],
+      [-118.24, 34.04],
+      [-118.20, 34.05],
+    ]);
+  });
 });
