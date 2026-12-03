@@ -137,6 +137,7 @@ export function MapReplayView() {
     theme,
     pitch25D,
     selectedClient,
+    selectedSensorId,
     showFlowPillars,
     hudTopPx,
     activeFault,
@@ -154,6 +155,7 @@ export function MapReplayView() {
       theme,
       pitch25D,
       selectedClient,
+      selectedSensorId,
       showFlowPillars,
       hudTopPx,
       activeFault,
@@ -263,6 +265,9 @@ export function MapReplayView() {
           'visibility',
           latest.showFlowPillars ? 'visible' : 'none',
         );
+        if (typeof map.setFilter === 'function') {
+          map.setFilter('sensor-selected-ring', ['==', ['get', 'id'], latest.selectedSensorId ?? '']);
+        }
       } catch {
         // Layer may still be initializing before style completes
       }
@@ -273,16 +278,30 @@ export function MapReplayView() {
     map.on('click', (event: MapMouseEvent) => {
       const mapAny = map as unknown as {
         queryRenderedFeatures?: (
-          point: unknown,
+          geometry: unknown,
           opts: { layers: string[] },
         ) => Array<{
           layer?: { id?: string };
+          geometry?: { type?: string; coordinates?: unknown };
           properties?: Record<string, unknown>;
         }>;
+        project?: (lngLat: [number, number]) => { x: number; y: number };
       };
       if (typeof mapAny.queryRenderedFeatures !== 'function') return;
 
-      const hits = mapAny.queryRenderedFeatures(event.point, {
+      const hasCoords =
+        event.point &&
+        typeof event.point.x === 'number' &&
+        typeof event.point.y === 'number';
+      const HIT_PAD = 8;
+      const queryGeom = hasCoords
+        ? [
+            [event.point.x - HIT_PAD, event.point.y - HIT_PAD],
+            [event.point.x + HIT_PAD, event.point.y + HIT_PAD],
+          ]
+        : event.point;
+
+      const hits = mapAny.queryRenderedFeatures(queryGeom, {
         layers: ['sensor-points-layer', 'corridor-lines-core'],
       });
       if (!hits.length) {
@@ -291,9 +310,26 @@ export function MapReplayView() {
         return;
       }
 
-      const sensorHit = hits.find((h) => h.layer?.id === 'sensor-points-layer');
-      if (sensorHit?.properties) {
-        latestRef.current.selectSensor(String(sensorHit.properties.id ?? ''));
+      const sensorHits = hits.filter((h) => h.layer?.id === 'sensor-points-layer' && h.properties);
+      if (sensorHits.length > 0) {
+        let bestHit = sensorHits[0];
+        if (sensorHits.length > 1 && hasCoords && typeof mapAny.project === 'function') {
+          let bestDistSq = Number.POSITIVE_INFINITY;
+          for (const candidate of sensorHits) {
+            const coords = candidate.geometry?.coordinates;
+            if (Array.isArray(coords) && coords.length >= 2) {
+              const projected = mapAny.project([Number(coords[0]), Number(coords[1])]);
+              const dx = projected.x - event.point.x;
+              const dy = projected.y - event.point.y;
+              const distSq = dx * dx + dy * dy;
+              if (distSq < bestDistSq) {
+                bestDistSq = distSq;
+                bestHit = candidate;
+              }
+            }
+          }
+        }
+        latestRef.current.selectSensor(String(bestHit.properties?.id ?? ''));
         return;
       }
 
@@ -309,8 +345,28 @@ export function MapReplayView() {
     const setCursor = (cursor: string) => {
       map.getCanvas().style.cursor = cursor;
     };
-    map.on('mouseenter', 'sensor-points-layer', () => setCursor('pointer'));
-    map.on('mouseleave', 'sensor-points-layer', () => setCursor(''));
+    const setHoveredSensor = (sensorId: string) => {
+      try {
+        if (typeof map.setFilter === 'function') {
+          map.setFilter('sensor-hover-ring', ['==', ['get', 'id'], sensorId]);
+        }
+      } catch {
+        // Ignore before style is ready
+      }
+    };
+    map.on('mouseenter', 'sensor-points-layer', (e) => {
+      setCursor('pointer');
+      const id = String((e as { features?: Array<{ properties?: Record<string, unknown> }> }).features?.[0]?.properties?.id ?? '');
+      setHoveredSensor(id);
+    });
+    map.on('mousemove', 'sensor-points-layer', (e) => {
+      const id = String((e as { features?: Array<{ properties?: Record<string, unknown> }> }).features?.[0]?.properties?.id ?? '');
+      setHoveredSensor(id);
+    });
+    map.on('mouseleave', 'sensor-points-layer', () => {
+      setCursor('');
+      setHoveredSensor('');
+    });
     map.on('mouseenter', 'corridor-lines-core', () => setCursor('pointer'));
     map.on('mouseleave', 'corridor-lines-core', () => setCursor(''));
 
@@ -396,6 +452,17 @@ export function MapReplayView() {
       controller.abort();
     };
   }, [mapMode, theme, cartoStyle]);
+
+  // Highlight currently inspected sensor node without reloading map style
+  useEffect(() => {
+    const map = mapInstanceRef.current;
+    if (!map || typeof map.setFilter !== 'function') return;
+    try {
+      map.setFilter('sensor-selected-ring', ['==', ['get', 'id'], selectedSensorId ?? '']);
+    } catch {
+      // Layer may still be loading during style swap; style.load re-syncs it
+    }
+  }, [selectedSensorId, mapMode, theme, cartoStyle]);
 
   // Sync style switches (Online/Offline x Dark/Light) OR fast GeoJSON data updates
   useEffect(() => {
