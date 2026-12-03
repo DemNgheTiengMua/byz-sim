@@ -496,8 +496,8 @@ export function buildCorridorPillarsGeoJson(
 ): FeatureCollection<Polygon, CorridorPillarProperties> {
   const hasSelection = selectedClient !== null;
   const sides = 8;
-  const radiusLng = 0.0042;
-  const radiusLat = 0.0036;
+  const radiusLng = 0.0024;
+  const radiusLat = 0.0020;
 
   return {
     type: 'FeatureCollection',
@@ -562,15 +562,15 @@ export function buildMapStyleSpec({
 
   const palette = isDark
     ? {
-        bg: '#09090b',
+        bg: '#060c18',
         ocean: '#060c18',
-        land: '#12151f',
-        coastline: '#2e4466',
-        grid: '#181e2c',
+        land: '#131b2c',
+        coastline: '#3b5880',
+        grid: '#1d283d',
         halo: '#05070c',
       }
     : {
-        bg: '#f1f5f9',
+        bg: '#dbeafe',
         ocean: '#dbeafe',
         land: '#f8fafc',
         coastline: '#64748b',
@@ -706,7 +706,7 @@ export function buildMapStyleSpec({
         'fill-extrusion-color': ['get', 'color'],
         'fill-extrusion-height': ['get', 'height'],
         'fill-extrusion-base': 0,
-        'fill-extrusion-opacity': ['case', ['boolean', ['get', 'isDimmed'], false], 0.12, 0.58],
+        'fill-extrusion-opacity': ['case', ['boolean', ['get', 'isDimmed'], false], 0.08, 0.34],
       },
     },
     {

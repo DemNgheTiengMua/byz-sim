@@ -25,7 +25,10 @@ export function FaultBanner() {
           role="status"
           transition={shouldReduceMotion ? { duration: 0 } : { duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
         >
-          <div className="pointer-events-auto flex max-w-[calc(100vw-1.5rem)] flex-wrap items-center justify-between gap-2.5 rounded-2xl border border-destructive/70 bg-card/95 px-4 py-2 shadow-2xl ring-1 ring-inset ring-destructive/25 backdrop-blur-md">
+          <div
+            data-map-clearance="fault"
+            className="pointer-events-auto flex max-w-[calc(100vw-1.5rem)] flex-wrap items-center justify-between gap-2.5 rounded-2xl border border-destructive/70 bg-card/95 px-4 py-2 shadow-2xl ring-1 ring-inset ring-destructive/25 backdrop-blur-md"
+          >
             <div className="flex min-w-0 flex-wrap items-center gap-2">
               <AlertOctagon className="h-4 w-4 shrink-0 text-destructive-ink" />
               <span className="font-mono text-xs font-semibold tracking-tight text-destructive-ink">

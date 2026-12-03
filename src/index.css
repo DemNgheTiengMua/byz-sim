@@ -71,29 +71,29 @@
 
 :root {
   color-scheme: light;
-  --background: #fdf8fb;
-  --foreground: #140d1c;
+  --background: #f8fafc;
+  --foreground: #0f172a;
   --card: #ffffff;
-  --card-foreground: #140d1c;
+  --card-foreground: #0f172a;
   --popover: #ffffff;
-  --popover-foreground: #140d1c;
-  --primary: #140d1c;
-  --primary-foreground: #fdf8fb;
-  --secondary: #f6eef5;
-  --secondary-foreground: #140d1c;
-  --muted: #f3e8f2;
-  --muted-foreground: #5e4c68;
-  --accent: #f0dfee;
-  --accent-foreground: #140d1c;
+  --popover-foreground: #0f172a;
+  --primary: #0f172a;
+  --primary-foreground: #f8fafc;
+  --secondary: #f1f5f9;
+  --secondary-foreground: #0f172a;
+  --muted: #f1f5f9;
+  --muted-foreground: #475569;
+  --accent: #ecfdf5;
+  --accent-foreground: #0f172a;
   --destructive: #dc2626;
   --destructive-foreground: #ffffff;
-  --border: #eadce8;
-  --input: #d9c4d7;
-  --ring: #db2777;
-  --brand: #db2777;
-  --brand-light: #f43f98;
-  --brand-lighter: #f9a8d4;
-  --brand-secondary: #be185d;
+  --border: #e2e8f0;
+  --input: #cbd5e1;
+  --ring: #059669;
+  --brand: #059669;
+  --brand-light: #10b981;
+  --brand-lighter: #6ee7b7;
+  --brand-secondary: #047857;
   --on-brand: #ffffff;
   --amber: oklch(0.77 0.16 75);
   --amber-fg: oklch(0.16 0 0);
@@ -103,7 +103,7 @@
   --blue-fg: #fff;
   --blue-hover: oklch(0.5 0.2 256);
   --blue-ink: oklch(0.5 0.2 256);
-  --brand-ink: #db2777;
+  --brand-ink: #047857;
   --destructive-fg: #fff;
   --destructive-ink: oklch(0.5 0.2 27);
   --green: oklch(0.7 0.17 152);
@@ -133,30 +133,30 @@
 
 .dark {
   color-scheme: dark;
-  --background: #08060e;
-  --foreground: #faf6fc;
-  --card: #110c1b;
-  --card-foreground: #faf6fc;
-  --popover: #140e20;
-  --popover-foreground: #faf6fc;
-  --primary: #ff4fa7;
-  --primary-foreground: #08060e;
-  --secondary: #1b132a;
-  --secondary-foreground: #faf6fc;
-  --muted: #1b132a;
-  --muted-foreground: #afa3c2;
-  --accent: #241938;
-  --accent-foreground: #faf6fc;
+  --background: #090d16;
+  --foreground: #f3f4f6;
+  --card: #111827;
+  --card-foreground: #f3f4f6;
+  --popover: #111827;
+  --popover-foreground: #f3f4f6;
+  --primary: #10b981;
+  --primary-foreground: #090d16;
+  --secondary: #1e293b;
+  --secondary-foreground: #f3f4f6;
+  --muted: #1e293b;
+  --muted-foreground: #94a3b8;
+  --accent: #1e293b;
+  --accent-foreground: #f3f4f6;
   --destructive: #ef4444;
   --destructive-foreground: #ffffff;
-  --border: #271d3a;
-  --input: #382a52;
-  --ring: #ff4fa7;
-  --brand: #ff4fa7;
-  --brand-light: #ff77bc;
-  --brand-lighter: #f9a8d4;
-  --brand-secondary: #db2777;
-  --on-brand: #08060e;
+  --border: #1f2937;
+  --input: #334155;
+  --ring: #10b981;
+  --brand: #10b981;
+  --brand-light: #34d399;
+  --brand-lighter: #6ee7b7;
+  --brand-secondary: #059669;
+  --on-brand: #090d16;
   --amber: oklch(0.8 0.15 75);
   --amber-fg: oklch(0.2 0 0);
   --amber-hover: oklch(0.85 0.14 72);
@@ -165,7 +165,7 @@
   --blue-fg: #fff;
   --blue-hover: oklch(0.5 0.2 256);
   --blue-ink: oklch(0.7 0.15 256);
-  --brand-ink: #ff66b5;
+  --brand-ink: #34d399;
   --destructive-fg: oklch(0.2 0 0);
   --destructive-ink: oklch(0.704 0.191 22.216);
   --green: oklch(0.73 0.16 152);
@@ -329,7 +329,7 @@ h3,
     --background: var(--overlay-raised);
     --blue-ink: oklch(0.8 0.11 256);
     --border: oklch(1 0 0 / 0.1);
-    --brand-ink: oklch(0.82 0.13 352.53);
+    --brand-ink: #34d399;
     --card: var(--overlay-raised);
     --card-foreground: var(--overlay-fg);
     --color-accent: var(--accent);
@@ -380,4 +380,24 @@ h3,
 
 @utility state-transition {
     @apply transition-[background-color,border-color,color,box-shadow] duration-150 ease-out motion-reduce:transition-none;
+}
+
+/* Theme MapLibre navigation controls cleanly for both Dark and Light observatory surfaces */
+.maplibregl-ctrl-group {
+  background: var(--card) !important;
+  border: 1px solid var(--border) !important;
+  box-shadow: 0 8px 24px -6px oklch(0 0 0 / 0.35) !important;
+  backdrop-filter: blur(12px);
+}
+
+.maplibregl-ctrl-group button + button {
+  border-top-color: var(--border) !important;
+}
+
+.maplibregl-ctrl-group button:hover {
+  background: var(--muted) !important;
+}
+
+.dark .maplibregl-ctrl-group .maplibregl-ctrl-icon {
+  filter: invert(0.92) brightness(1.05);
 }

@@ -202,7 +202,7 @@ export default function App() {
       <TooltipProvider>
         <GravityStars
           className="h-dvh w-screen bg-background text-foreground"
-          color={theme === "dark" ? "#e7dcf2" : "#7b5f8e"}
+          color={theme === "dark" ? "#94a3b8" : "#64748b"}
           connect
           connectDistance={115}
           count={320}
@@ -215,15 +215,9 @@ export default function App() {
           }
           speed={0.55}
           starSize={1.35}
-          tint={theme === "dark" ? 0.45 : 0.12}
+          tint={theme === "dark" ? 0.35 : 0.12}
           twinkle={0.45}
         >
-          {/* Subtle Vice Nocturne atmospheric backdrop */}
-          <div
-            aria-hidden="true"
-            className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_top,_rgba(219,39,119,0.05),_transparent_55%)] dark:bg-[radial-gradient(ellipse_at_top,_rgba(255,79,167,0.10),_transparent_58%)]"
-          />
-
           <ZoomWashTransition
             activeKey={showWorkbench ? "workbench" : "onboarding"}
           >

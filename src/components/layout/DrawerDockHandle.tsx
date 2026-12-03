@@ -29,17 +29,17 @@ export function DrawerDockHandle() {
           key="drawer-dock-handle"
           aria-label={`Open Data & Control (${loadedCount} loaded${hasErrors ? `, ${errorCount} schema error${errorCount > 1 ? 's' : ''}` : ''})`}
           className={cn(
-            'group fixed bottom-5 right-5 z-40 flex cursor-pointer items-center gap-2.5 rounded-full border border-border bg-card/95 px-3.5 py-2 shadow-2xl ring-1 ring-inset ring-foreground/[0.04] backdrop-blur-md',
+            'group fixed top-1/2 right-0 z-40 flex -translate-y-1/2 cursor-pointer items-center gap-2.5 rounded-l-2xl rounded-r-none border border-r-0 border-border bg-card/95 py-2.5 pl-3 pr-3.5 shadow-2xl ring-1 ring-inset ring-foreground/[0.04] backdrop-blur-md',
             'min-h-11 transition-colors duration-200 hover:border-brand/70 hover:bg-card focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
             hasErrors && 'border-destructive/80 hover:border-destructive'
           )}
-          initial={shouldReduceMotion ? { opacity: 0 } : { opacity: 0, y: 16 }}
+          initial={shouldReduceMotion ? { opacity: 0 } : { opacity: 0, x: 16 }}
           animate={
             shouldReduceMotion
               ? { opacity: 1 }
-              : { opacity: 1, y: isHovered ? -2 : 0 }
+              : { opacity: 1, x: isHovered ? -2 : 0 }
           }
-          exit={shouldReduceMotion ? { opacity: 0 } : { opacity: 0, y: 16 }}
+          exit={shouldReduceMotion ? { opacity: 0 } : { opacity: 0, x: 16 }}
           onClick={() => setDrawerOpen(true)}
           onHoverEnd={() => setIsHovered(false)}
           onHoverStart={() => setIsHovered(true)}

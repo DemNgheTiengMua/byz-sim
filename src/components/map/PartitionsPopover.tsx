@@ -60,14 +60,14 @@ export function PartitionsPopover({ partitions }: PartitionsPopoverProps) {
 
           {entries.length === 0 ? (
             <p className="border-t border-border/60 pt-2.5 text-xs text-muted-foreground">
-              Upload <span className="font-mono text-foreground">partitions_compare.json</span> via
-              the Data Drawer to compare all 7 Client partitioning schemes (P-A, P-B, P-C).
+              Upload <span className="font-mono text-foreground">partitions_compare.json</span> via{' '}
+              <span className="font-medium text-foreground">Data &amp; Control</span> to compare loaded Client partitioning schemes.
             </p>
           ) : (
             <div className="max-h-72 overflow-y-auto border-t border-border/60 pt-2">
               <table className="w-full text-left text-xs">
                 <thead>
-                  <tr className="border-b border-border/60 text-[11px] text-muted-foreground">
+                  <tr className="border-b border-border/60 text-xs text-muted-foreground">
                     <th className="py-1.5 pr-2 font-medium">Scheme</th>
                     <th className="px-2 py-1.5 text-right font-medium">Clients</th>
                     <th className="px-2 py-1.5 text-right font-medium">Min / Med / Max</th>
@@ -75,22 +75,21 @@ export function PartitionsPopover({ partitions }: PartitionsPopoverProps) {
                     <th className="py-1.5 pl-2 text-right font-medium">Gini</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-border/40 font-mono text-[11.5px] tabular-nums">
+                <tbody className="divide-y divide-border/40 font-mono text-xs tabular-nums">
                   {entries.map(([scheme, row]) => {
                     const isDefault = scheme === 'P-A';
                     return (
                       <tr
                         key={scheme}
                         className={cn(
-                          'transition-colors hover:bg-muted/50',
                           isDefault && 'bg-brand/10 font-semibold text-foreground',
                         )}
                       >
                         <td className="py-1.5 pr-2">
                           {scheme}
                           {isDefault && (
-                            <span className="ml-1.5 text-[10px] font-sans font-medium text-brand">
-                              active
+                            <span className="ml-1.5 font-sans text-xs font-medium text-brand">
+                              baseline
                             </span>
                           )}
                         </td>

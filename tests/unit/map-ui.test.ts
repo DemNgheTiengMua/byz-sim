@@ -233,6 +233,24 @@ describe('Seam 3: MapReplayView, Legend, SensorInspector, Partitions & Persisten
     expect(container.textContent).toContain('SR94-W');
     expect(container.textContent).toContain('308.76');
 
+    // Distilled top-right Map view controls <= 3 primary buttons
+    const viewControls = container.querySelector('[aria-label="Map view controls"]');
+    expect(viewControls?.querySelectorAll('button')).toHaveLength(3);
+
+    // Open Layers popover -> exposes 2.5D/2D projection, Flow Pillars, and Carto Basemap style
+    const layersBtn = findButtonByText(container, 'Layers');
+    expect(layersBtn).toBeDefined();
+    await act(async () => {
+      layersBtn?.click();
+    });
+    expect(document.body.textContent).toContain('2.5D (45°)');
+    expect(document.body.textContent).toContain('Voyager');
+    const voyagerOpt = findButtonByText(document.body, 'Voyager');
+    await act(async () => {
+      voyagerOpt?.click();
+    });
+    expect(useBenchStore.getState().cartoStyle).toBe('voyager');
+
     // Open Partitions popover -> shows 7 schemes including P-A and P-C-k32
     const partBtn = findButtonByText(container, 'Partitions');
     expect(partBtn).toBeDefined();

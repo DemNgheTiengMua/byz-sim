@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Map as MapLibreMap,
   Marker,
@@ -14,15 +14,12 @@ import maplibreWorkerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&ur
 setWorkerUrl(maplibreWorkerUrl);
 import {
   AlertTriangle,
-  Compass,
-  Globe,
-  Layers,
-  Moon,
   RotateCcw,
-  Sun,
   Wifi,
   WifiOff,
+  X,
 } from 'lucide-react';
+import { MapLayersPopover } from '@/components/map/MapLayersPopover';
 import { MapLegend } from '@/components/map/MapLegend';
 import { PartitionsPopover } from '@/components/map/PartitionsPopover';
 import { SensorInspector } from '@/components/map/SensorInspector';
@@ -45,6 +42,7 @@ export function MapReplayView() {
   const partitionsCompare = useBenchStore((s) => s.workingStore.partitions_compare);
   const localGain = useBenchStore((s) => s.workingStore.local_gain);
   const activeFault = useBenchStore((s) => s.activeFault);
+  const activeView = useBenchStore((s) => s.activeView);
 
   const theme = useBenchStore((s) => s.theme);
   const mapMode = useBenchStore((s) => s.mapMode);
@@ -55,7 +53,6 @@ export function MapReplayView() {
   const selectedClient = useBenchStore((s) => s.selectedClient);
   const mapAutoOfflineReason = useBenchStore((s) => s.mapAutoOfflineReason);
 
-  const setTheme = useBenchStore((s) => s.setTheme);
   const setMapMode = useBenchStore((s) => s.setMapMode);
   const setCartoStyle = useBenchStore((s) => s.setCartoStyle);
   const setPitch25D = useBenchStore((s) => s.setPitch25D);
@@ -63,11 +60,13 @@ export function MapReplayView() {
   const selectSensor = useBenchStore((s) => s.selectSensor);
   const selectClient = useBenchStore((s) => s.selectClient);
   const triggerAutoOfflineFallback = useBenchStore((s) => s.triggerAutoOfflineFallback);
+  const dismissAutoOfflineReason = useBenchStore((s) => s.dismissAutoOfflineReason);
 
   const mapContainerRef = useRef<HTMLDivElement | null>(null);
   const mapInstanceRef = useRef<MapLibreMap | null>(null);
   const markersRef = useRef<Marker[]>([]);
   const appliedStyleKeyRef = useRef<string | null>(null);
+  const [hudTopPx, setHudTopPx] = useState<number | null>(null);
 
   const basemapGeoJson = useMemo(() => getOfflineBasemapGeoJson(), []);
 
@@ -212,16 +211,13 @@ export function MapReplayView() {
       });
       if (!hits.length) {
         latestRef.current.selectSensor(null);
+        latestRef.current.selectClient(null);
         return;
       }
 
       const sensorHit = hits.find((h) => h.layer?.id === 'sensor-points-layer');
       if (sensorHit?.properties) {
-        latestRef.current.selectSensor(
-          String(sensorHit.properties.id ?? ''),
-          String(sensorHit.properties.client ?? ''),
-          String(sensorHit.properties.fwy ?? ''),
-        );
+        latestRef.current.selectSensor(String(sensorHit.properties.id ?? ''));
         return;
       }
 
@@ -259,8 +255,9 @@ export function MapReplayView() {
         );
       }
     };
-    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
-      handleBrowserOffline();
+    if (typeof navigator !== 'undefined' && navigator.onLine === false && latestRef.current.mapMode === 'online') {
+      // Quietly enter Offline Vector when air-gapped at launch (not a mid-session error)
+      setMapMode('offline');
     }
     window.addEventListener('offline', handleBrowserOffline);
 
@@ -348,7 +345,7 @@ export function MapReplayView() {
     });
   }, [pitch25D]);
 
-  // Render local HTML highway labels via MapLibre Marker (zero remote glyphs required)
+  // Render collision-free local HTML highway labels via MapLibre Marker (zero remote glyphs required)
   useEffect(() => {
     const map = mapInstanceRef.current;
     if (!map) return;
@@ -358,19 +355,30 @@ export function MapReplayView() {
     }
     markersRef.current = [];
 
+    const markerEntries: Array<{
+      marker: Marker;
+      badge: HTMLButtonElement;
+      lng: number;
+      lat: number;
+      offsetY: number;
+      priority: number;
+    }> = [];
+
     for (const m of corridorMarkers) {
       const badge = document.createElement('button');
       badge.type = 'button';
       badge.textContent = m.fwy;
+      badge.setAttribute('aria-label', `Filter ${m.client} (${m.sensorCount} sensors)`);
+      badge.setAttribute('aria-pressed', String(selectedClient === m.client));
       badge.title = `${m.fwy} (${m.sensorCount} Sensors · mean flow ${m.meanDaytime2019.toFixed(1)})`;
       badge.className = cn(
-        'cursor-pointer rounded-md border px-1.5 py-0.5 font-mono text-[10px] font-semibold tracking-tight shadow-sm transition-opacity',
+        'cursor-pointer rounded-md border px-2 py-0.5 font-mono text-xs font-semibold tracking-tight shadow-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
         theme === 'dark'
-          ? 'bg-zinc-950/88 text-zinc-100 hover:bg-zinc-900'
-          : 'bg-white/92 text-zinc-900 hover:bg-zinc-50',
-        m.isDimmed ? 'opacity-30' : 'opacity-95',
+          ? 'bg-[#090d16]/92 text-[#f3f4f6] hover:bg-[#111827]'
+          : 'bg-white/95 text-[#0f172a] hover:bg-[#f8fafc]',
+        m.isDimmed && 'opacity-70 text-muted-foreground',
       );
-      badge.style.borderColor = m.color;
+      badge.style.borderColor = m.isDimmed ? 'var(--border)' : m.color;
       badge.addEventListener('click', (ev) => {
         ev.stopPropagation();
         const curr = latestRef.current.selectedClient;
@@ -378,13 +386,115 @@ export function MapReplayView() {
       });
 
       const isPrimaryDir = m.fwy.endsWith('-N') || m.fwy.endsWith('-E');
-      const offset: [number, number] = isPrimaryDir ? [0, -11] : [0, 11];
-      const marker = new Marker({ element: badge, anchor: 'center', offset })
+      const offsetY = isPrimaryDir ? -12 : 12;
+      const marker = new Marker({ element: badge, anchor: 'center', offset: [0, offsetY] })
         .setLngLat([m.lng, m.lat])
         .addTo(map);
       markersRef.current.push(marker);
+
+      const priority =
+        selectedClient !== null && m.isHighlighted
+          ? 10000 + m.sensorCount
+          : (isPrimaryDir ? 500 : 0) + m.sensorCount;
+      markerEntries.push({ marker, badge, lng: m.lng, lat: m.lat, offsetY, priority });
     }
-  }, [corridorMarkers, theme]);
+
+    const updateMarkerVisibility = () => {
+      const mapWithProject = map as unknown as {
+        project?: (lngLat: [number, number]) => { x: number; y: number };
+      };
+      if (typeof mapWithProject.project !== 'function') return;
+
+      const sorted = [...markerEntries].sort((a, b) => b.priority - a.priority);
+      const placed: Array<{ x: number; y: number; w: number; h: number }> = [];
+
+      for (const entry of sorted) {
+        const pt = mapWithProject.project([entry.lng, entry.lat]);
+        const cx = pt.x;
+        const cy = pt.y + entry.offsetY;
+        const boxW = Math.max(58, entry.badge.textContent!.length * 8 + 16);
+        const boxH = 26;
+
+        const collides = placed.some(
+          (p) => Math.abs(cx - p.x) < (boxW + p.w) * 0.5 + 4 && Math.abs(cy - p.y) < (boxH + p.h) * 0.5 + 4,
+        );
+        if (collides) {
+          entry.badge.style.display = 'none';
+        } else {
+          entry.badge.style.display = '';
+          placed.push({ x: cx, y: cy, w: boxW, h: boxH });
+        }
+      }
+    };
+
+    updateMarkerVisibility();
+    map.on('zoomend', updateMarkerVisibility);
+    map.on('moveend', updateMarkerVisibility);
+
+    return () => {
+      map.off('zoomend', updateMarkerVisibility);
+      map.off('moveend', updateMarkerVisibility);
+    };
+  }, [corridorMarkers, selectedClient, theme]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const measureChrome = () => {
+      let maxBottom = 0;
+      const nodes = document.querySelectorAll('[data-map-clearance]');
+      for (const node of nodes) {
+        const rect = node.getBoundingClientRect();
+        if (rect.height > 0 && rect.bottom > maxBottom) {
+          maxBottom = rect.bottom;
+        }
+      }
+      setHudTopPx(maxBottom > 0 ? Math.round(maxBottom + 8) : null);
+    };
+
+    measureChrome();
+    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(measureChrome) : null;
+    for (const node of document.querySelectorAll('[data-map-clearance]')) {
+      ro?.observe(node);
+    }
+    window.addEventListener('resize', measureChrome);
+    return () => {
+      ro?.disconnect();
+      window.removeEventListener('resize', measureChrome);
+    };
+  }, [activeFault, activeView]);
+
+  useEffect(() => {
+    if (activeView !== 'map-replay') return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      if (selectedSensorId !== null) {
+        selectSensor(null);
+      } else if (selectedClient !== null) {
+        selectClient(null);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [activeView, selectedSensorId, selectedClient, selectSensor, selectClient]);
+
+  const handleJumpToSensor = (sensorId: string) => {
+    selectSensor(sensorId);
+    const feat = sensorsGeojson?.features.find(
+      (f) => String(f.properties.id) === String(sensorId),
+    );
+    const map = mapInstanceRef.current as unknown as {
+      getZoom?: () => number;
+      easeTo?: (opts: { center: [number, number]; zoom: number; duration: number }) => void;
+    } | null;
+    if (feat && map?.easeTo) {
+      const currentZoom = typeof map.getZoom === 'function' ? map.getZoom() : SAN_DIEGO_VIEW.zoom;
+      map.easeTo({
+        center: feat.geometry.coordinates,
+        zoom: Math.max(currentZoom, 12.2),
+        duration: 480,
+      });
+    }
+  };
 
   const handleResetView = () => {
     mapInstanceRef.current?.easeTo({
@@ -410,20 +520,38 @@ export function MapReplayView() {
         data-testid="map-replay-canvas"
       />
 
-      {/* Top HUD Overlays (below wrapped TopNav and FaultBanner clearance) */}
+      {totalSensors === 0 && (
+        <div
+          className="pointer-events-auto absolute inset-0 z-30 flex items-center justify-center bg-background/70 p-4 backdrop-blur-xs"
+          role="status"
+        >
+          <div className="max-w-sm rounded-xl border border-border bg-card p-5 text-center shadow-xl">
+            <p className="text-sm font-semibold text-foreground">No Sensor Points Found</p>
+            <p className="mt-1.5 text-xs text-muted-foreground">
+              The loaded GeoJSON contains 0 sensor features. Upload a valid PeMS Sensors GeoJSON via{' '}
+              <span className="font-medium text-foreground">Data &amp; Control</span>.
+            </p>
+          </div>
+        </div>
+      )}
+
+      {/* Top HUD Overlays (dynamically cleared below TopNav and active FaultBanner) */}
       <div
         className={cn(
-          'pointer-events-none absolute inset-x-0 z-20 flex flex-wrap items-start justify-between gap-3 px-4 transition-all sm:px-5',
-          activeFault ? 'top-[196px] md:top-[132px]' : 'top-[140px] md:top-[76px]',
+          'pointer-events-none absolute inset-x-0 z-20 flex flex-wrap items-start justify-between gap-2 px-3 transition-all sm:gap-3 sm:px-5',
+          hudTopPx === null && (activeFault ? 'top-[196px] md:top-[132px]' : 'top-[140px] md:top-[76px]'),
         )}
+        style={hudTopPx !== null ? { top: `${hudTopPx}px` } : undefined}
       >
         {/* Top-left Status & Mode Chip */}
-        <div className="pointer-events-auto flex flex-col gap-2">
-          <div className="flex flex-wrap items-center gap-2.5 rounded-xl border border-border/80 bg-card/90 px-3.5 py-2 text-xs shadow-lg backdrop-blur-md">
-            <span className="font-semibold text-foreground">San Diego PeMS Network</span>
+        <div className="pointer-events-auto flex max-w-full flex-col gap-2">
+          <div className="flex flex-wrap items-center gap-2 rounded-xl border border-border/80 bg-card/90 px-3 py-1.5 text-xs shadow-lg backdrop-blur-md sm:gap-2.5 sm:px-3.5 sm:py-2">
+            <span className="font-semibold text-foreground">
+              San Diego<span className="hidden sm:inline"> PeMS Network</span>
+            </span>
             <span className="font-mono text-muted-foreground tabular-nums">
-              {totalSensors.toLocaleString()} Sensors · {clientSummaries.length} Clients ·{' '}
-              {corridorMarkers.length} Corridors
+              {totalSensors.toLocaleString()} Sensors · {clientSummaries.length} Clients
+              <span className="hidden sm:inline"> · {corridorMarkers.length} Corridors</span>
             </span>
             <span
               className={cn(
@@ -454,87 +582,33 @@ export function MapReplayView() {
             >
               <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-amber-ink" />
               <span className="font-medium text-foreground">{mapAutoOfflineReason}</span>
+              <button
+                aria-label="Dismiss offline notice"
+                className="ml-1 inline-flex h-5 w-5 cursor-pointer items-center justify-center rounded text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                onClick={dismissAutoOfflineReason}
+                type="button"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
             </div>
           )}
         </div>
 
-        {/* Top-right Map Control Strip */}
-        <div className="pointer-events-auto flex flex-wrap items-center gap-1.5">
-          <button
-            aria-pressed={pitch25D}
-            className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg border border-border/80 bg-card/90 px-2.5 text-xs font-medium text-foreground shadow-sm backdrop-blur-md hover:bg-muted/80"
-            onClick={() => setPitch25D(!pitch25D)}
-            type="button"
-          >
-            <Compass className="h-3.5 w-3.5 text-brand" />
-            {pitch25D ? '2.5D (45°)' : '2D (0°)'}
-          </button>
-
-          <button
-            aria-pressed={showFlowPillars}
-            className={cn(
-              'inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg border border-border/80 px-2.5 text-xs font-medium shadow-sm backdrop-blur-md hover:bg-muted/80',
-              showFlowPillars
-                ? 'bg-card/90 text-foreground'
-                : 'bg-card/70 text-muted-foreground',
-            )}
-            onClick={() => setShowFlowPillars(!showFlowPillars)}
-            type="button"
-          >
-            <Layers className="h-3.5 w-3.5 text-brand" />
-            Flow Pillars
-          </button>
-
-          <button
-            aria-pressed={mapMode === 'offline'}
-            className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg border border-border/80 bg-card/90 px-2.5 text-xs font-medium text-foreground shadow-sm backdrop-blur-md hover:bg-muted/80"
-            onClick={() => setMapMode(mapMode === 'online' ? 'offline' : 'online')}
-            type="button"
-          >
-            {mapMode === 'offline' ? (
-              <>
-                <WifiOff className="h-3.5 w-3.5 text-green-ink" />
-                Offline Vector
-              </>
-            ) : (
-              <>
-                <Wifi className="h-3.5 w-3.5 text-brand" />
-                Online Carto
-              </>
-            )}
-          </button>
-
-          {mapMode === 'online' && (
-            <button
-              aria-pressed={cartoStyle === 'voyager'}
-              className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg border border-border/80 bg-card/90 px-2.5 text-xs font-medium text-foreground shadow-sm backdrop-blur-md hover:bg-muted/80"
-              onClick={() => setCartoStyle(cartoStyle === 'voyager' ? 'auto' : 'voyager')}
-              title="Toggle Carto Dark Matter / Positron vs Voyager raster basemap"
-              type="button"
-            >
-              <Globe className="h-3.5 w-3.5 text-brand" />
-              {cartoStyle === 'voyager' ? 'Voyager' : theme === 'dark' ? 'Dark Matter' : 'Positron'}
-            </button>
-          )}
-
-          <button
-            aria-label={`Switch to ${theme === 'dark' ? 'light' : 'dark'} theme`}
-            className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg border border-border/80 bg-card/90 px-2.5 text-xs font-medium text-foreground shadow-sm backdrop-blur-md hover:bg-muted/80"
-            onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}
-            type="button"
-          >
-            {theme === 'dark' ? (
-              <>
-                <Moon className="h-3.5 w-3.5 text-brand" />
-                Dark
-              </>
-            ) : (
-              <>
-                <Sun className="h-3.5 w-3.5 text-amber-ink" />
-                Light
-              </>
-            )}
-          </button>
+        {/* Top-right Map Control Strip (distilled to <= 3 primary controls) */}
+        <div
+          aria-label="Map view controls"
+          className="pointer-events-auto flex items-center gap-1.5"
+        >
+          <MapLayersPopover
+            cartoStyle={cartoStyle}
+            mapMode={mapMode}
+            onSetCartoStyle={setCartoStyle}
+            onSetPitch25D={setPitch25D}
+            onSetShowFlowPillars={setShowFlowPillars}
+            pitch25D={pitch25D}
+            showFlowPillars={showFlowPillars}
+            theme={theme}
+          />
 
           <PartitionsPopover partitions={partitionsCompare} />
 
@@ -542,27 +616,30 @@ export function MapReplayView() {
             aria-label="Reset camera to San Diego"
             className="inline-flex h-8 cursor-pointer items-center gap-1 rounded-lg border border-border/80 bg-card/90 px-2.5 text-xs font-medium text-foreground shadow-sm backdrop-blur-md hover:bg-muted/80"
             onClick={handleResetView}
+            title="Reset camera to San Diego"
             type="button"
           >
             <RotateCcw className="h-3.5 w-3.5" />
-            Reset
+            Reset View
           </button>
         </div>
       </div>
 
-      {/* Bottom Overlays: Collapsible Client Legend (left) + Spatial Inspector (above DrawerDockHandle) */}
-      <div className="pointer-events-none absolute inset-x-0 bottom-4 z-20 flex flex-wrap items-end justify-between gap-3 px-4 sm:px-5">
-        <div className="ml-10">
+      {/* Bottom Overlays: Collapsible Client Legend (left) + Spatial Inspector (right, clear of NavigationControl on mobile) */}
+      <div className="pointer-events-none absolute inset-x-0 bottom-4 z-20 flex flex-col items-start gap-2.5 px-3 sm:flex-row sm:flex-wrap sm:items-end sm:justify-between sm:gap-3 sm:px-5">
+        <div className="ml-11">
           <MapLegend
             corridorCount={corridorMarkers.length}
             onSelectClient={selectClient}
+            onSelectSensor={handleJumpToSensor}
             selectedClient={selectedClient}
+            sensors={sensorsGeojson.features}
             summaries={clientSummaries}
             totalSensors={totalSensors}
           />
         </div>
 
-        <div className="mb-16">
+        <div className="ml-11 sm:ml-0 flex flex-col items-end gap-1.5">
           <SensorInspector
             clientSummary={selectedClientSummary}
             isClientIsolated={selectedClient !== null}
@@ -570,6 +647,11 @@ export function MapReplayView() {
             onIsolateClient={selectClient}
             sensor={selectedSensorFeature}
           />
+          {mapMode === 'online' && (
+            <span className="pointer-events-auto rounded-md border border-border/60 bg-card/85 px-2 py-0.5 text-xs text-muted-foreground backdrop-blur-sm">
+              © CARTO · © OpenStreetMap
+            </span>
+          )}
         </div>
       </div>
     </div>

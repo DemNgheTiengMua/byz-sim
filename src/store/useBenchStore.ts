@@ -93,6 +93,7 @@ export interface BenchAppState {
   selectClient: (client: string | null) => void;
   setShowFlowPillars: (show: boolean) => void;
   triggerAutoOfflineFallback: (reason: string) => void;
+  dismissAutoOfflineReason: () => void;
 }
 
 function buildAuditDerived(
@@ -222,7 +223,7 @@ export const useBenchStore = create<BenchAppState>()((set, get) => {
   drawerTab: 'data',
   drawerWidthPx: 440,
   theme: 'dark',
-  mapMode: 'online',
+  mapMode: typeof navigator !== 'undefined' && navigator.onLine === false ? 'offline' : 'online',
   cartoStyle: 'auto',
   pitch25D: true,
   selectedSensorId: null,
@@ -416,5 +417,6 @@ export const useBenchStore = create<BenchAppState>()((set, get) => {
   setShowFlowPillars: (showFlowPillars) => set({ showFlowPillars }),
   triggerAutoOfflineFallback: (reason) =>
     set({ mapMode: 'offline', mapAutoOfflineReason: reason }),
+  dismissAutoOfflineReason: () => set({ mapAutoOfflineReason: null }),
   };
 });
