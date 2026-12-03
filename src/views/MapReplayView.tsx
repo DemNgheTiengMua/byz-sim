@@ -374,8 +374,8 @@ export function MapReplayView() {
       badge.className = cn(
         'cursor-pointer rounded-md border px-2 py-0.5 font-mono text-xs font-semibold tracking-tight shadow-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
         theme === 'dark'
-          ? 'bg-[#090d16]/92 text-[#f3f4f6] hover:bg-[#111827]'
-          : 'bg-white/95 text-[#0f172a] hover:bg-[#f8fafc]',
+          ? 'bg-[#110c1b]/94 text-[#faf6fc] hover:bg-[#1b132a]'
+          : 'bg-white/95 text-[#140d1c] hover:bg-[#fdf8fb]',
         m.isDimmed && 'opacity-70 text-muted-foreground',
       );
       badge.style.borderColor = m.isDimmed ? 'var(--border)' : m.color;
