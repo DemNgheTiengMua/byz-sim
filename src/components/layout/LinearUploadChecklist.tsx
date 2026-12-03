@@ -306,7 +306,7 @@ function SlotRow({
               </span>
             </div>
 
-            <p className="text-pretty text-xs leading-relaxed text-muted-foreground">
+            <p className="text-pretty text-sm leading-relaxed text-muted-foreground">
               {slot.description}
             </p>
 

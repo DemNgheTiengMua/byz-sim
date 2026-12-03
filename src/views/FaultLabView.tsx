@@ -321,8 +321,8 @@ export function FaultLabView() {
   };
 
   return (
-    <div className="h-full w-full overflow-y-auto px-4 pb-28 pt-36 sm:px-6 lg:px-10 lg:pt-24">
-      <div className="mx-auto max-w-5xl space-y-6">
+    <div className="h-full w-full overflow-y-auto px-4 pb-28 pt-36 sm:px-6 lg:pl-10 lg:pr-72 lg:pt-24 xl:pr-80">
+      <div className="mx-auto max-w-4xl space-y-6 xl:max-w-5xl">
         {/* Workbench Header + Loaded Scope */}
         <section className="space-y-4 rounded-2xl border border-border bg-card/95 p-5 shadow-xl backdrop-blur-md">
           <div className="flex flex-wrap items-start justify-between gap-4">
@@ -386,7 +386,7 @@ export function FaultLabView() {
           </div>
 
           {/* Active Scope Strip */}
-          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border/70 pt-3 text-xs">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border/70 pt-3 text-sm">
             <div className="flex min-w-0 flex-wrap items-center gap-1.5">
               <span className="font-medium text-muted-foreground">
                 Checking {loadedFiles.length} uploaded file{loadedFiles.length === 1 ? '' : 's'}:
@@ -453,12 +453,12 @@ export function FaultLabView() {
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="space-y-0.5">
               <h2
-                className="font-display text-sm font-semibold uppercase tracking-wider text-foreground"
+                className="font-display text-base font-semibold uppercase tracking-wider text-foreground"
                 id="integrity-checks-heading"
               >
                 Dataset Integrity Checks
               </h2>
-              <p className="text-xs text-pretty break-words text-muted-foreground">
+              <p className="text-sm text-pretty break-words text-muted-foreground">
                 Failures are shown first; rules evaluate any uploaded dataset equally.
               </p>
             </div>
@@ -541,7 +541,7 @@ export function FaultLabView() {
                         <span className="rounded-md border border-border/80 bg-background/85 px-1.5 py-0.5 font-mono text-xs font-semibold text-muted-foreground">
                           {gate.id}
                         </span>
-                        <h3 className="font-display text-sm font-semibold text-foreground">
+                        <h3 className="font-display text-base font-semibold text-foreground">
                           {desc.title}
                         </h3>
                         {glossaryKey && <GlossaryHint term={glossaryKey} />}
@@ -646,7 +646,7 @@ export function FaultLabView() {
 
                     {isExplanationOpen && (
                       <div
-                        className="space-y-1 text-xs leading-relaxed text-pretty break-words text-muted-foreground"
+                        className="space-y-1 text-sm leading-relaxed text-pretty break-words text-muted-foreground"
                         id={explainPanelId}
                       >
                         <p>
@@ -685,7 +685,7 @@ export function FaultLabView() {
                   Paper Claim Checker
                 </h2>
               </div>
-              <p className="max-w-3xl text-xs leading-relaxed text-pretty break-words text-muted-foreground">
+              <p className="max-w-3xl text-sm leading-relaxed text-pretty break-words text-muted-foreground">
                 <span className="font-medium text-foreground">What &amp; Why: </span>
                 {GATE_DESCRIPTIONS.R7.what} {GATE_DESCRIPTIONS.R7.why}
               </p>
@@ -749,13 +749,13 @@ export function FaultLabView() {
           </span>
 
           {!hasProse ? (
-            <p className="border-t border-border/70 pt-3 text-xs text-pretty break-words text-muted-foreground">
+            <p className="border-t border-border/70 pt-3 text-sm text-pretty break-words text-muted-foreground">
               Highlighted numbers and exact source file citations will appear here once you paste or
               type text.
             </p>
           ) : (
             <div className="space-y-3 border-t border-border/70 pt-4">
-              <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+              <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
                 <span className="font-medium text-foreground">Verification Preview</span>
                 <div className="flex items-center gap-2 font-mono tabular-nums">
                   <span className="text-green-ink">{proseAudit.matchedCount} verified</span>
@@ -777,7 +777,7 @@ export function FaultLabView() {
               </div>
 
               {proseAudit.untraceableCount > 0 && loadedFiles.length > 0 && (
-                <p className="text-xs text-pretty break-words text-muted-foreground">
+                <p className="text-sm text-pretty break-words text-muted-foreground">
                   Note: R7 checks only raw numbers present in the {loadedFiles.length} file
                   {loadedFiles.length === 1 ? '' : 's'} currently loaded above. Computed
                   percentages, dates, or numbers from unloaded experiments will appear untraceable
@@ -797,7 +797,7 @@ export function FaultLabView() {
                   <div className="overflow-x-auto">
                     <table
                       aria-labelledby="r7-ledger-heading"
-                      className="w-full min-w-[560px] text-left text-xs"
+                      className="w-full min-w-[560px] text-left text-sm"
                     >
                       <thead className="border-b border-border/70 text-muted-foreground">
                         <tr>

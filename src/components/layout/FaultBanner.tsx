@@ -20,7 +20,7 @@ export function FaultBanner() {
         <motion.div
           key="fault-active-banner"
           animate={{ opacity: 1, y: 0 }}
-          className="pointer-events-none fixed inset-x-0 top-[140px] z-40 flex justify-center px-3 sm:px-5 lg:top-[76px]"
+          className="pointer-events-none fixed inset-x-0 top-[140px] z-40 flex justify-center px-3 sm:px-5 lg:top-[5.25rem]"
           exit={shouldReduceMotion ? { opacity: 0 } : { opacity: 0, y: -8 }}
           initial={shouldReduceMotion ? { opacity: 1 } : { opacity: 0, y: -8 }}
           role="status"

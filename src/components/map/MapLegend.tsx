@@ -72,7 +72,7 @@ export function MapLegend({
   return (
     <section
       aria-label="Client map legend"
-      className="pointer-events-auto w-72 max-w-[calc(100vw-4.5rem)] sm:w-80"
+      className="pointer-events-auto w-72 max-w-[calc(100vw-2rem)]"
     >
       <CollapsibleRoot
         className="rounded-xl border border-border/80 bg-card/94 text-card-foreground shadow-lg backdrop-blur-md"

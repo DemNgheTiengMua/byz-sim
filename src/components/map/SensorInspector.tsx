@@ -31,10 +31,10 @@ export function SensorInspector({
   return (
     <aside
       aria-label="Spatial inspector"
-      className="pointer-events-auto max-h-[min(320px,38dvh)] w-88 max-w-[calc(100vw-24px)] overflow-y-auto rounded-xl border border-border/80 bg-card/94 text-card-foreground shadow-xl backdrop-blur-md sm:max-h-none sm:w-96 sm:overflow-visible"
+      className="pointer-events-auto max-h-[min(220px,28dvh)] w-[min(17.5rem,calc(100vw-6.75rem))] overflow-y-auto rounded-xl border border-border/80 bg-card/94 text-card-foreground shadow-xl backdrop-blur-md md:max-h-[min(360px,calc(100dvh-var(--map-top-clearance,84px)-32px))] md:w-80 md:overflow-y-auto"
     >
       {clientSummary && (
-        <div className="px-4 py-3">
+        <div className="px-3.5 py-2.5">
           <div className="flex items-start justify-between gap-2">
             <div className="flex min-w-0 items-center gap-2">
               <span
@@ -94,7 +94,7 @@ export function SensorInspector({
             </div>
           </div>
 
-          <div className="mt-2.5 grid grid-cols-2 gap-x-4 gap-y-1.5 border-t border-border/60 pt-2.5 text-sm">
+          <div className="mt-2 grid grid-cols-1 gap-x-4 gap-y-1 border-t border-border/60 pt-2 text-sm sm:grid-cols-2">
             <div className="flex items-center justify-between gap-2">
               <span className="text-muted-foreground">Mean daytime flow</span>
               <span className="font-mono font-medium tabular-nums">
@@ -120,7 +120,7 @@ export function SensorInspector({
               </span>
             </div>
             {clientSummary.localGain === null && (
-              <p className="col-span-2 pt-0.5 text-xs text-muted-foreground">
+              <p className="pt-0.5 text-xs text-muted-foreground sm:col-span-2">
                 Upload <span className="font-mono text-foreground">local_gain.json</span> in{' '}
                 <span className="font-medium text-foreground">Data &amp; Control</span> to populate
                 Local gain.
@@ -150,7 +150,7 @@ export function SensorInspector({
       )}
 
       {props && coords && (
-        <div className="border-t border-border/70 px-4 py-3">
+        <div className="border-t border-border/70 px-3.5 py-2.5">
           <div className="flex items-center justify-between gap-2">
             <span className="inline-flex items-center gap-1.5 text-sm font-semibold text-foreground">
               <Radio className="h-4 w-4 text-brand" />
@@ -169,7 +169,7 @@ export function SensorInspector({
             </SmoothButton>
           </div>
 
-          <dl className="mt-2 space-y-1.5 text-sm">
+          <dl className="mt-1.5 space-y-1 text-sm">
             <div className="flex items-center justify-between">
               <dt className="flex items-center gap-1 text-muted-foreground">
                 Corridor (fwy)

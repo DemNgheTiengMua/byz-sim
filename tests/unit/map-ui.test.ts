@@ -14,6 +14,9 @@ const mapSpyState = vi.hoisted(() => ({
   removeCalls: 0,
   setStyleCalls: [] as unknown[],
   easeToCalls: [] as unknown[],
+  flyToCalls: [] as Array<{ center?: [number, number]; zoom?: number; duration?: number }>,
+  fitBoundsCalls: [] as Array<{ bounds: [[number, number], [number, number]]; opts: unknown }>,
+  addControlCalls: [] as Array<{ control: unknown; position?: unknown }>,
   instances: [] as Array<{ remove: ReturnType<typeof vi.fn> }>,
 }));
 
@@ -78,9 +81,17 @@ vi.mock('maplibre-gl', () => {
     easeTo = vi.fn((opts: unknown) => {
       mapSpyState.easeToCalls.push(opts);
     });
-    flyTo = vi.fn();
+    flyTo = vi.fn((opts: { center?: [number, number]; zoom?: number; duration?: number }) => {
+      mapSpyState.flyToCalls.push(opts);
+    });
+    fitBounds = vi.fn((bounds: [[number, number], [number, number]], opts: unknown) => {
+      mapSpyState.fitBoundsCalls.push({ bounds, opts });
+    });
+    getZoom = vi.fn(() => 10.2);
     resize = vi.fn();
-    addControl = vi.fn();
+    addControl = vi.fn((control: unknown, position?: unknown) => {
+      mapSpyState.addControlCalls.push({ control, position });
+    });
     remove = vi.fn(() => {
       mapSpyState.removeCalls += 1;
     });
@@ -165,6 +176,9 @@ describe('Seam 3: MapReplayView, Legend, SensorInspector, Partitions & Persisten
     mapSpyState.removeCalls = 0;
     mapSpyState.setStyleCalls = [];
     mapSpyState.easeToCalls = [];
+    mapSpyState.flyToCalls = [];
+    mapSpyState.fitBoundsCalls = [];
+    mapSpyState.addControlCalls = [];
     mapSpyState.instances = [];
 
     const geojson = loadGeoFixture();
@@ -212,10 +226,21 @@ describe('Seam 3: MapReplayView, Legend, SensorInspector, Partitions & Persisten
     });
 
     expect(mapSpyState.constructorCalls).toBe(1);
+    expect(mapSpyState.addControlCalls).toHaveLength(0);
     expect(container.textContent).toContain('716');
     expect(container.textContent).toContain('22');
+    expect(container.textContent).not.toContain('Online Carto');
 
-    // Click I5-N in Legend -> shows 95 Sensors and local_gain 12.80
+    // Click I5-N in Legend -> shows 95 Sensors, local_gain 12.80, and fits bounds to I5-N sensors
+    const geojson = useBenchStore.getState().workingStore.sensors_geojson!;
+    const i5nCoords = geojson.features
+      .filter((f) => String(f.properties.client ?? f.properties.fwy) === 'I5-N')
+      .map((f) => f.geometry.coordinates);
+    const expectedBounds: [[number, number], [number, number]] = [
+      [Math.min(...i5nCoords.map((c) => c[0])), Math.min(...i5nCoords.map((c) => c[1]))],
+      [Math.max(...i5nCoords.map((c) => c[0])), Math.max(...i5nCoords.map((c) => c[1]))],
+    ];
+
     const i5nBtn = findButtonByText(container, 'I5-N');
     expect(i5nBtn).toBeDefined();
     await act(async () => {
@@ -224,20 +249,28 @@ describe('Seam 3: MapReplayView, Legend, SensorInspector, Partitions & Persisten
     expect(useBenchStore.getState().selectedClient).toBe('I5-N');
     expect(container.textContent).toContain('95');
     expect(container.textContent).toContain('12.8');
+    expect(mapSpyState.fitBoundsCalls).toHaveLength(1);
+    expect(mapSpyState.fitBoundsCalls[0].bounds).toEqual(expectedBounds);
 
-    // Select Sensor 1108285 -> inspector shows id, fwy, client, lanes, mean_daytime_2019
+    // Select Sensor 1108285 -> inspector shows id, fwy, client, lanes, mean_daytime_2019 AND flies to sensor without fitBounds overwrite
+    const sensor1108285 = geojson.features.find((f) => String(f.properties.id) === '1108285')!;
     await act(async () => {
       useBenchStore.getState().selectSensor('1108285', 'SR94-W', 'SR94-W');
     });
     expect(container.textContent).toContain('1108285');
     expect(container.textContent).toContain('SR94-W');
     expect(container.textContent).toContain('308.76');
+    expect(mapSpyState.fitBoundsCalls).toHaveLength(1);
+    expect(mapSpyState.flyToCalls).toHaveLength(1);
+    expect(mapSpyState.flyToCalls[0].center).toEqual(sensor1108285.geometry.coordinates);
+    expect(mapSpyState.flyToCalls[0].zoom).toBeGreaterThanOrEqual(14);
 
-    // Distilled top-right Map view controls <= 3 primary buttons (ExpandableNavbar)
-    const viewControls = container.querySelector('[aria-label="Map view controls"]');
+    // Distilled bottom-right Map view controls <= 3 primary buttons (ExpandableNavbar, collapsed hugs triggers, expands upward)
+    const viewControls = container.querySelector('[aria-label="Map view controls"]') as HTMLElement | null;
     expect(viewControls?.querySelectorAll('button')).toHaveLength(3);
+    expect(viewControls?.style.width).toBe('fit-content');
 
-    // Open Layers panel -> pointerEnter + click keeps it open (never immediately toggles closed)
+    // Open Layers panel -> pointerEnter + click keeps it open (never immediately toggles closed) and expands upward
     const layersBtn = findButtonByText(viewControls!, 'Layers');
     expect(layersBtn).toBeDefined();
     expect(layersBtn?.getAttribute('aria-expanded')).toBe('false');
@@ -246,13 +279,41 @@ describe('Seam 3: MapReplayView, Legend, SensorInspector, Partitions & Persisten
       layersBtn?.click();
     });
     expect(layersBtn?.getAttribute('aria-expanded')).toBe('true');
+    expect(viewControls?.style.width).toContain('480px');
+    const layersPanelRegion = viewControls?.querySelector('[role="region"]');
+    expect(layersPanelRegion).not.toBeNull();
+    expect(
+      Boolean(
+        layersPanelRegion &&
+          layersBtn &&
+          (layersPanelRegion.compareDocumentPosition(layersBtn) & Node.DOCUMENT_POSITION_FOLLOWING),
+      ),
+    ).toBe(true);
     expect(container.textContent).toContain('2.5D (45°)');
+    expect(container.textContent).toContain('Map Tiles');
     expect(container.textContent).toContain('Voyager');
     const voyagerOpt = findButtonByText(container, 'Voyager');
     await act(async () => {
       voyagerOpt?.click();
     });
     expect(useBenchStore.getState().cartoStyle).toBe('voyager');
+
+    // Toggle Map Tiles Offline and back to Online inside Layers panel
+    const tileModeGroup = container.querySelector('[aria-label="Map tile mode"]');
+    expect(tileModeGroup).not.toBeNull();
+    const offlineTileBtn = findButtonByText(tileModeGroup!, 'Offline');
+    const onlineTileBtn = findButtonByText(tileModeGroup!, 'Online');
+    expect(offlineTileBtn).toBeDefined();
+    expect(onlineTileBtn).toBeDefined();
+    await act(async () => {
+      offlineTileBtn?.click();
+    });
+    expect(useBenchStore.getState().mapMode).toBe('offline');
+    expect(container.textContent).toContain('Online only');
+    await act(async () => {
+      onlineTileBtn?.click();
+    });
+    expect(useBenchStore.getState().mapMode).toBe('online');
 
     // Open Partitions panel -> shows 7 schemes including P-A and P-C-k32
     const partBtn = findButtonByText(viewControls!, 'Partitions');

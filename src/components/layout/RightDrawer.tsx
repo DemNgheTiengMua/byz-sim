@@ -243,7 +243,7 @@ export function RightDrawer() {
       <SheetContent
         ref={popupRef}
         className={cn(
-          'flex max-w-full flex-col gap-0 border-border bg-card/95 p-0 shadow-[-20px_0_52px_-12px_rgba(0,0,0,0.35)] backdrop-blur-xl dark:shadow-[-20px_0_52px_-12px_rgba(0,0,0,0.82)] data-[side=right]:w-full data-[side=right]:sm:inset-y-auto data-[side=right]:sm:top-[76px] data-[side=right]:sm:bottom-0 data-[side=right]:sm:h-[calc(100dvh-76px)] data-[side=right]:sm:max-w-[66.67vw] data-[side=right]:sm:rounded-tl-2xl data-[side=right]:sm:border-t',
+          'flex max-w-full flex-col gap-0 border-border bg-card/95 p-0 shadow-[-20px_0_52px_-12px_rgba(0,0,0,0.35)] backdrop-blur-xl dark:shadow-[-20px_0_52px_-12px_rgba(0,0,0,0.82)] data-[side=right]:w-full data-[side=right]:sm:inset-y-auto data-[side=right]:sm:top-[5.25rem] data-[side=right]:sm:bottom-0 data-[side=right]:sm:h-[calc(100dvh-5.25rem)] data-[side=right]:sm:max-w-[66.67vw] data-[side=right]:sm:rounded-tl-2xl data-[side=right]:sm:border-t',
           isResizing && 'select-none transition-none'
         )}
         overlayClassName="bg-background/55 supports-backdrop-filter:backdrop-blur-md motion-reduce:transition-none"
@@ -569,7 +569,7 @@ export function RightDrawer() {
                 <div className="flex min-w-0 items-center justify-between gap-3 px-4 py-4">
                   <div className="min-w-0">
                     <p className="text-sm font-semibold text-foreground">Appearance</p>
-                    <p className="mt-0.5 text-xs text-muted-foreground">
+                    <p className="mt-0.5 text-sm text-muted-foreground">
                       Zero-reload Dark / Light theme
                     </p>
                   </div>
@@ -585,7 +585,7 @@ export function RightDrawer() {
                 <div className="flex min-w-0 items-center justify-between gap-3 px-4 py-4">
                   <div className="min-w-0">
                     <p className="text-sm font-semibold text-foreground">Map Basemap Mode</p>
-                    <p className="mt-0.5 text-xs text-muted-foreground">
+                    <p className="mt-0.5 text-sm text-muted-foreground">
                       {mapMode === 'online'
                         ? 'Online Carto tiles (auto-fallback)'
                         : 'Offline San Diego vector (0 requests)'}
@@ -607,7 +607,7 @@ export function RightDrawer() {
                 <div className="flex min-w-0 items-center justify-between gap-3 px-4 py-4">
                   <div className="min-w-0">
                     <p className="text-sm font-semibold text-foreground">2.5D Corridor Pitch</p>
-                    <p className="mt-0.5 text-xs text-muted-foreground">
+                    <p className="mt-0.5 text-sm text-muted-foreground">
                       {pitch25D ? '45° 2.5D perspective' : '0° top-down 2D'}
                     </p>
                   </div>
@@ -624,7 +624,7 @@ export function RightDrawer() {
               <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-destructive/35 bg-destructive/[0.05] p-4">
                 <div className="min-w-0">
                   <p className="text-sm font-semibold text-foreground">Reset Workspace Data</p>
-                  <p className="mt-0.5 text-xs text-muted-foreground">
+                  <p className="mt-0.5 text-sm text-muted-foreground">
                     Clears in-memory datasets only. Disk source files are never modified.
                   </p>
                 </div>
