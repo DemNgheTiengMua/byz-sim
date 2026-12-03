@@ -617,7 +617,7 @@ export function MapReplayView() {
       label: 'Layers',
       icon: <Layers className="h-4 w-4 text-brand" />,
       panel: (
-        <div className="max-h-[calc(50dvh-170px)] overflow-y-auto">
+        <div className="max-h-[min(12.5rem,calc(50dvh-215px))] overflow-y-auto sm:max-h-[calc(50dvh-170px)]">
           <h4 className="pb-1.5 text-xs font-semibold tracking-wide text-muted-foreground uppercase">
             Map Layers &amp; Camera
           </h4>
@@ -831,13 +831,23 @@ export function MapReplayView() {
         )}
         style={hudTopPx !== null ? { top: `${hudTopPx}px` } : undefined}
       >
-        <div className="pointer-events-auto flex min-h-[52px] max-w-full flex-col justify-center rounded-full border border-border/80 bg-card/90 px-4 py-1.5 shadow-sm backdrop-blur-md xl:fixed xl:top-3.5 xl:right-5 xl:z-50">
-          <span className="font-display text-xs font-semibold leading-tight text-foreground">
-            San Diego<span className="hidden sm:inline"> PeMS Network</span>
+        <div
+          data-testid="map-status-pill"
+          className="pointer-events-auto flex min-h-[52px] max-w-full flex-row items-center gap-1.5 whitespace-nowrap rounded-full border border-border/80 bg-card/90 px-2.5 shadow-sm backdrop-blur-md xl:fixed xl:top-3.5 xl:right-5 xl:z-50"
+        >
+          <span className="font-display text-[11px] font-semibold text-foreground">
+            San Diego<span className="hidden sm:max-xl:inline min-[1440px]:inline"> PeMS Network</span>
           </span>
-          <span className="font-mono text-[11px] leading-tight text-muted-foreground tabular-nums">
-            {totalSensors.toLocaleString()} Sensors · {clientSummaries.length} Clients
-            <span className="hidden sm:inline"> · {corridorMarkers.length} Corridors</span>
+          <span aria-hidden="true" className="text-[11px] text-muted-foreground">
+            ·
+          </span>
+          <span className="text-[11px] text-muted-foreground tabular-nums">
+            <span className="font-mono">{totalSensors.toLocaleString()}</span> Sensors ·{' '}
+            <span className="font-mono">{clientSummaries.length}</span> Clients
+            <span className="hidden sm:max-xl:inline min-[1440px]:inline">
+              {' '}
+              · <span className="font-mono">{corridorMarkers.length}</span> Corridors
+            </span>
           </span>
         </div>
 
@@ -890,6 +900,7 @@ export function MapReplayView() {
         >
           <MapLegend
             corridorCount={corridorMarkers.length}
+            onResetView={handleResetView}
             onSelectClient={selectClient}
             onSelectSensor={handleJumpToSensor}
             selectedClient={selectedClient}

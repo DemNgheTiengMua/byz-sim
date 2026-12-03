@@ -20,6 +20,7 @@ interface MapLegendProps {
   selectedClient: string | null;
   onSelectClient: (client: string | null) => void;
   onSelectSensor?: (sensorId: string) => void;
+  onResetView?: () => void;
 }
 
 export function MapLegend({
@@ -30,6 +31,7 @@ export function MapLegend({
   selectedClient,
   onSelectClient,
   onSelectSensor,
+  onResetView,
 }: MapLegendProps) {
   const [expanded, setExpanded] = useState(() =>
     typeof window === 'undefined' ? true : window.innerWidth >= 640,
@@ -92,7 +94,10 @@ export function MapLegend({
               <SmoothButton
                 aria-label="Reset client filter"
                 className="h-9 px-2.5 text-sm font-medium text-brand hover:bg-brand/10"
-                onClick={() => onSelectClient(null)}
+                onClick={() => {
+                  onSelectClient(null);
+                  onResetView?.();
+                }}
                 size="sm"
                 type="button"
                 variant="ghost"

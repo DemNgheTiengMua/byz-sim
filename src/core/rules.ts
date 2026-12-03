@@ -78,6 +78,12 @@ const R1_CUSTOM_EXCLUDED_COLS = new Set([
   'f_used',
   'attack_reached',
   'arm',
+  'ratio',
+  'rounds',
+  'epochs',
+  'k',
+  'year',
+  'partition',
 ]);
 
 const METADATA_FIELD_NAMES = new Set([
@@ -179,16 +185,33 @@ interface ProvenanceBucket {
 /** Exact integer Byzantine tolerance threshold per Aggregator (`floor((n-3)/4)` for bulyan, `floor((n-3)/2)` for krum/multi_krum). */
 export function getByzantineCeiling(aggregator: string, nClients: number): number | null {
   if (!Number.isFinite(nClients) || nClients < 0) return null;
-  if (aggregator === 'bulyan') return Math.floor((nClients - 3) / 4);
-  if (aggregator === 'krum' || aggregator === 'multi_krum') {
-    return Math.floor((nClients - 3) / 2);
+  const normalized = aggregator.trim().toLowerCase();
+  if (normalized === 'bulyan') return Math.max(0, Math.floor((nClients - 3) / 4));
+  if (normalized === 'krum' || normalized === 'multi_krum') {
+    return Math.max(0, Math.floor((nClients - 3) / 2));
   }
   return null;
 }
 
 /** Integer `f_used` required for an adversarial ratio against `nClients`. */
 export function getExpectedF(ratio: number, nClients: number): number {
-  return Math.ceil(ratio * nClients);
+  if (!Number.isFinite(ratio) || !Number.isFinite(nClients) || ratio <= 0 || nClients <= 0) {
+    return 0;
+  }
+  return Math.ceil(Number((ratio * nClients).toFixed(12)));
+}
+
+function isFiniteNumber(value: unknown): value is number {
+  return typeof value === 'number' && Number.isFinite(value);
+}
+
+function parseBinaryFlag(value: unknown): 0 | 1 {
+  if (value === 1 || value === true) return 1;
+  if (typeof value === 'string') {
+    const normalized = value.trim().toLowerCase();
+    if (normalized === '1' || normalized === 'true') return 1;
+  }
+  return 0;
 }
 
 function hasAnyDataset(store: BenchDataStore): boolean {
@@ -214,17 +237,76 @@ function pushRunRef(refs: string[], ref: string) {
   }
 }
 
+function addRefToFileMap(byFile: Map<string, string[]>, file: string, ref: string) {
+  let list = byFile.get(file);
+  if (!list) {
+    list = [];
+    byFile.set(file, list);
+  }
+  if (!list.includes(ref)) {
+    list.push(ref);
+  }
+}
+
+/** Allocates sample ref slots round-robin across failing files so no single file crowds out others. */
+function collectFairSampleRefs(
+  byFile: Map<string, string[]>,
+  limit = MAX_SAMPLE_REFS
+): string[] {
+  const result: string[] = [];
+  const seen = new Set<string>();
+  const queues = [...byFile.values()];
+  const indices = new Array<number>(queues.length).fill(0);
+
+  while (result.length < limit) {
+    let progressed = false;
+    for (let q = 0; q < queues.length && result.length < limit; q++) {
+      const list = queues[q];
+      while (indices[q] < list.length) {
+        const candidate = list[indices[q]++];
+        if (!seen.has(candidate)) {
+          seen.add(candidate);
+          result.push(candidate);
+          progressed = true;
+          break;
+        }
+      }
+    }
+    if (!progressed) break;
+  }
+
+  return result;
+}
+
+function formatFileScope(files: string[]): string {
+  if (files.length === 0) return '';
+  if (files.length === 1) return ` in ${files[0]}`;
+  return ` across ${files.length} files (${files.join(', ')})`;
+}
+
 function evaluateSchemaGate(
   store: BenchDataStore,
   schemaErrors: SchemaValidationError[]
 ): GateFinding {
   if (schemaErrors.length > 0) {
+    const refsByFile = new Map<string, string[]>();
+    for (const err of schemaErrors) {
+      const ref = err.columnName ? `${err.fileName}:${err.columnName}` : err.fileName;
+      addRefToFileMap(refsByFile, err.fileName, ref);
+    }
+    const uniqueFiles = [...refsByFile.keys()];
+    const first = schemaErrors[0];
+    const baseSummary = `${first.fileName}${first.columnName ? ` (${first.columnName})` : ''}: ${first.message}`;
+    const extra =
+      schemaErrors.length > 1
+        ? ` (+${schemaErrors.length - 1} more across ${uniqueFiles.length} file${uniqueFiles.length === 1 ? '' : 's'})`
+        : '';
     return {
       id: 'SCHEMA',
       status: 'fail',
-      summary: `${schemaErrors[0].fileName}${schemaErrors[0].columnName ? ` (${schemaErrors[0].columnName})` : ''}: ${schemaErrors[0].message}`,
+      summary: `${baseSummary}${extra}`,
       affectedCount: schemaErrors.length,
-      sampleRefs: schemaErrors.slice(0, MAX_SAMPLE_REFS).map((e) => e.fileName),
+      sampleRefs: collectFairSampleRefs(refsByFile),
     };
   }
   if (!hasAnyDataset(store)) {
@@ -273,8 +355,22 @@ function evaluateR1(store: BenchDataStore): GateFinding {
   }
 
   const findings: string[] = [];
-  const sampleRefs: string[] = [];
-  let affected = 0;
+  const findingsByFile = new Map<string, string[]>();
+  const refsByFile = new Map<string, string[]>();
+  const affectedRowsByFile = new Map<string, number>();
+
+  const recordFileAffected = (file: string, rowCount: number) => {
+    const prev = affectedRowsByFile.get(file) ?? 0;
+    if (rowCount > prev) {
+      affectedRowsByFile.set(file, rowCount);
+    }
+  };
+
+  const addFinding = (file: string, message: string, ref: string) => {
+    findings.push(message);
+    addRefToFileMap(findingsByFile, file, message);
+    addRefToFileMap(refsByFile, file, ref);
+  };
 
   // 1) Check 10-seed cells where MAE collapsed to a single constant value
   const checkCellCollapse = (
@@ -293,7 +389,7 @@ function evaluateR1(store: BenchDataStore): GateFinding {
       { aggregator: string; attack: string; ratio: number; values: number[] }
     >();
     for (const row of rows) {
-      if (row.mae === null) continue;
+      if (!isFiniteNumber(row.mae)) continue;
       const intensity = row.intensity ?? '';
       const noise = row.noise_pct ?? '';
       const cellKey = `${row.aggregator}|${row.attack}|${row.ratio}|${intensity}|${noise}`;
@@ -309,16 +405,21 @@ function evaluateR1(store: BenchDataStore): GateFinding {
       }
     }
 
+    let cellAffectedInFile = 0;
     for (const [cellKey, entry] of cells.entries()) {
       if (entry.values.length < INTRA_CELL_MIN_SEEDS) continue;
       if (new Set(entry.values.map(toFixed6)).size === 1) {
         const val = entry.values[0];
-        affected += entry.values.length;
-        findings.push(
-          `Column "mae" stayed frozen at ${val} across all ${entry.values.length} runs in ${file} (${entry.aggregator}, ${entry.attack}, ratio ${entry.ratio}).`
+        cellAffectedInFile += entry.values.length;
+        addFinding(
+          file,
+          `Column "mae" stayed frozen at ${val} across all ${entry.values.length} runs in ${file} (${entry.aggregator}, ${entry.attack}, ratio ${entry.ratio}).`,
+          `${file}:${cellKey}=${val}`
         );
-        pushRunRef(sampleRefs, `${file}:${cellKey}=${val}`);
       }
+    }
+    if (cellAffectedInFile > 0) {
+      recordFileAffected(file, cellAffectedInFile);
     }
   };
 
@@ -330,14 +431,15 @@ function evaluateR1(store: BenchDataStore): GateFinding {
 
   // 2) Check dataset-level columns expected to vary
   const checkColumn = (file: string, colName: string, values: Array<number | null>) => {
-    const valid = values.filter((v): v is number => v !== null);
+    const valid = values.filter((v): v is number => isFiniteNumber(v));
     if (valid.length < 2) return;
     if (new Set(valid.map(toFixed6)).size === 1) {
-      affected += valid.length;
-      findings.push(
-        `Column "${colName}" stayed constant at ${valid[0]} across all ${valid.length} rows in ${file}.`
+      recordFileAffected(file, valid.length);
+      addFinding(
+        file,
+        `Column "${colName}" stayed constant at ${valid[0]} across all ${valid.length} rows in ${file}.`,
+        `${file}:${colName}=${valid[0]}`
       );
-      pushRunRef(sampleRefs, `${file}:${colName}=${valid[0]}`);
     }
   };
 
@@ -346,7 +448,13 @@ function evaluateR1(store: BenchDataStore): GateFinding {
     if (!rows) continue;
     checkColumn(table.file, 'mae', rows.map((r) => r.mae));
     checkColumn(table.file, 'rmse', rows.map((r) => r.rmse));
-    checkColumn(table.file, 'intensity', rows.map((r) => r.intensity));
+    const hasAttackRuns = rows.some((r) => {
+      const atk = r.attack.trim().toLowerCase();
+      return (atk !== 'none' && atk !== 'clean') || (isFiniteNumber(r.ratio) && r.ratio > 0);
+    });
+    if (hasAttackRuns) {
+      checkColumn(table.file, 'intensity', rows.map((r) => r.intensity));
+    }
     if (table.key !== 'breaking_point') {
       const typed = rows as Array<{ r_conv: number }>;
       checkColumn(table.file, 'r_conv', typed.map((r) => r.r_conv));
@@ -377,36 +485,62 @@ function evaluateR1(store: BenchDataStore): GateFinding {
           (r) =>
             typeof r.aggregator === 'string' &&
             typeof r.attack === 'string' &&
-            typeof r.ratio === 'number'
+            isFiniteNumber(r.ratio)
         )
         .map((r) => ({
           aggregator: String(r.aggregator),
           attack: String(r.attack),
           ratio: Number(r.ratio),
-          mae: typeof r.mae === 'number' ? r.mae : null,
-          intensity: typeof r.intensity === 'number' ? r.intensity : undefined,
-          noise_pct: typeof r.noise_pct === 'number' ? r.noise_pct : undefined,
+          mae: isFiniteNumber(r.mae) ? r.mae : null,
+          intensity: isFiniteNumber(r.intensity) ? r.intensity : undefined,
+          noise_pct: isFiniteNumber(r.noise_pct) ? r.noise_pct : undefined,
         }));
       checkCellCollapse(custom.fileName, cellRows);
     }
 
+    const hasAttackCol = custom.columns.includes('attack');
+    const hasRatioCol = custom.columns.includes('ratio');
+    const hasActiveAttackCustom =
+      !hasAttackCol && !hasRatioCol
+        ? true
+        : custom.rows.some((r) => {
+            const atk = typeof r.attack === 'string' ? r.attack.trim().toLowerCase() : '';
+            const hasNonCleanAttack =
+              hasAttackCol && atk !== '' && atk !== 'none' && atk !== 'clean';
+            const hasPositiveRatio = hasRatioCol && isFiniteNumber(r.ratio) && r.ratio > 0;
+            return hasNonCleanAttack || hasPositiveRatio;
+          });
+
     for (const col of custom.numericColumns) {
-      if (R1_CUSTOM_EXCLUDED_COLS.has(col.toLowerCase())) continue;
+      const lowerCol = col.toLowerCase();
+      if (R1_CUSTOM_EXCLUDED_COLS.has(lowerCol)) continue;
+      if (lowerCol === 'intensity' && !hasActiveAttackCustom) continue;
       checkColumn(
         custom.fileName,
         col,
-        custom.rows.map((r) => (typeof r[col] === 'number' ? (r[col] as number) : null))
+        custom.rows.map((r) => (isFiniteNumber(r[col]) ? r[col] : null))
       );
     }
   }
 
   if (findings.length > 0) {
+    const fileList = [...findingsByFile.keys()];
+    let affected = 0;
+    for (const count of affectedRowsByFile.values()) {
+      affected += count;
+    }
+    const summary =
+      findings.length === 1
+        ? findings[0]
+        : fileList.length === 1
+          ? `${findings.length} constant-value findings in ${fileList[0]} — e.g., ${findings[0]}`
+          : `${findings.length} constant-value findings across ${fileList.length} files (${fileList.join(', ')}) — e.g., ${findings[0]}`;
     return {
       id: 'R1',
       status: 'fail',
-      summary: findings[0],
+      summary,
       affectedCount: affected,
-      sampleRefs,
+      sampleRefs: collectFairSampleRefs(refsByFile),
     };
   }
 
@@ -441,7 +575,7 @@ function evaluateR2(store: BenchDataStore): GateFinding {
   }
 
   let duplicateCount = 0;
-  const sampleRefs: string[] = [];
+  const refsByFile = new Map<string, string[]>();
 
   const scanDuplicates = (file: string, keys: string[], signatures?: Array<string | null>) => {
     const seenKeys = new Set<string>();
@@ -451,12 +585,12 @@ function evaluateR2(store: BenchDataStore): GateFinding {
       const sig = signatures?.[i] ?? null;
       if (seenKeys.has(k)) {
         duplicateCount++;
-        pushRunRef(sampleRefs, `${file}:${k}`);
+        addRefToFileMap(refsByFile, file, `${file}:${k}`);
       } else {
         seenKeys.add(k);
         if (sig !== null && seenSigs.has(sig)) {
           duplicateCount++;
-          pushRunRef(sampleRefs, `${file}:6dec:${sig}`);
+          addRefToFileMap(refsByFile, file, `${file}:6dec:${sig}`);
         } else if (sig !== null) {
           seenSigs.add(sig);
         }
@@ -470,7 +604,7 @@ function evaluateR2(store: BenchDataStore): GateFinding {
       f,
       store.tier1.map((r) => `${r.aggregator}|${r.attack}|${r.ratio}|${r.seed}`),
       store.tier1.map((r) =>
-        r.mae !== null && r.rmse !== null && r.wall_s !== null
+        isFiniteNumber(r.mae) && isFiniteNumber(r.rmse) && isFiniteNumber(r.wall_s)
           ? `${r.aggregator}|${r.attack}|${r.ratio}|${toFixed6(r.mae)}|${toFixed6(r.rmse)}|${toFixed6(r.wall_s)}`
           : null
       )
@@ -484,8 +618,8 @@ function evaluateR2(store: BenchDataStore): GateFinding {
         (r) => `${r.aggregator}|${r.attack}|${r.ratio}|${r.noise_pct ?? ''}|${r.seed}`
       ),
       store.clean_grid.map((r) =>
-        r.mae !== null && r.rmse !== null && r.wall_s !== null
-          ? `${r.aggregator}|${r.noise_pct ?? ''}|${toFixed6(r.mae)}|${toFixed6(r.rmse)}|${toFixed6(r.wall_s)}`
+        isFiniteNumber(r.mae) && isFiniteNumber(r.rmse) && isFiniteNumber(r.wall_s)
+          ? `${r.aggregator}|${r.attack}|${r.ratio}|${r.noise_pct ?? ''}|${toFixed6(r.mae)}|${toFixed6(r.rmse)}|${toFixed6(r.wall_s)}`
           : null
       )
     );
@@ -498,8 +632,8 @@ function evaluateR2(store: BenchDataStore): GateFinding {
         (r) => `${r.aggregator}|${r.attack}|${r.ratio}|${r.intensity}|${r.seed}`
       ),
       store.ablation.map((r) =>
-        r.mae !== null && r.rmse !== null && r.wall_s !== null
-          ? `${r.run_id.split('_r')[0]}|${r.ratio}|${r.intensity}|${toFixed6(r.mae)}|${toFixed6(r.rmse)}|${toFixed6(r.wall_s)}`
+        isFiniteNumber(r.mae) && isFiniteNumber(r.rmse) && isFiniteNumber(r.wall_s)
+          ? `${r.aggregator}|${r.attack}|${r.ratio}|${r.intensity}|${toFixed6(r.mae)}|${toFixed6(r.rmse)}|${toFixed6(r.wall_s)}`
           : null
       )
     );
@@ -510,7 +644,7 @@ function evaluateR2(store: BenchDataStore): GateFinding {
       f,
       store.breaking_point.map((r) => `${r.aggregator}|${r.attack}|${r.ratio}|${r.seed}`),
       store.breaking_point.map((r) =>
-        r.mae !== null && r.rmse !== null && r.wall_s !== null
+        isFiniteNumber(r.mae) && isFiniteNumber(r.rmse) && isFiniteNumber(r.wall_s)
           ? `${r.aggregator}|${r.attack}|${r.ratio}|${toFixed6(r.mae)}|${toFixed6(r.rmse)}|${toFixed6(r.wall_s)}`
           : null
       )
@@ -536,7 +670,7 @@ function evaluateR2(store: BenchDataStore): GateFinding {
       f,
       store.g2_gate.map((r) => `${r.aggregator}|${r.condition}|${r.seed}`),
       store.g2_gate.map((r) =>
-        r.mae !== null && r.rmse !== null && r.wall_clock_s !== null
+        isFiniteNumber(r.mae) && isFiniteNumber(r.rmse) && isFiniteNumber(r.wall_clock_s)
           ? `${r.aggregator}|${r.condition}|${toFixed6(r.mae)}|${toFixed6(r.rmse)}|${toFixed6(r.wall_clock_s)}`
           : null
       )
@@ -558,7 +692,7 @@ function evaluateR2(store: BenchDataStore): GateFinding {
         custom.columns.includes('wall_s');
       const sigs = hasSigCols
         ? custom.rows.map((r) =>
-            typeof r.mae === 'number' && typeof r.rmse === 'number' && typeof r.wall_s === 'number'
+            isFiniteNumber(r.mae) && isFiniteNumber(r.rmse) && isFiniteNumber(r.wall_s)
               ? `${r.aggregator}|${r.attack}|${r.ratio}|${toFixed6(r.mae)}|${toFixed6(r.rmse)}|${toFixed6(r.wall_s)}`
               : null
           )
@@ -578,12 +712,13 @@ function evaluateR2(store: BenchDataStore): GateFinding {
   }
 
   if (duplicateCount > 0) {
+    const failingFiles = [...refsByFile.keys()];
     return {
       id: 'R2',
       status: 'fail',
-      summary: `Found ${duplicateCount} duplicate row${duplicateCount === 1 ? '' : 's'} or repeated run key${duplicateCount === 1 ? '' : 's'}.`,
+      summary: `Found ${duplicateCount} duplicate row${duplicateCount === 1 ? '' : 's'} or repeated run key${duplicateCount === 1 ? '' : 's'}${formatFileScope(failingFiles)}.`,
       affectedCount: duplicateCount,
-      sampleRefs,
+      sampleRefs: collectFairSampleRefs(refsByFile),
     };
   }
 
@@ -612,29 +747,64 @@ function evaluateR3(store: BenchDataStore): GateFinding {
   }
 
   let mismatches = 0;
-  const sampleRefs: string[] = [];
+  const refsByFile = new Map<string, string[]>();
+
+  const checkR3Row = (
+    file: string,
+    refPrefix: string,
+    ratio: number,
+    nClients: number,
+    fUsed: number,
+    formatMismatchRef: (expected: number) => string
+  ) => {
+    if (!Number.isFinite(ratio) || ratio < 0 || ratio > 1) {
+      mismatches++;
+      addRefToFileMap(refsByFile, file, `${refPrefix} (invalid ratio ${ratio})`);
+      return;
+    }
+    if (!Number.isFinite(nClients) || nClients <= 0) {
+      mismatches++;
+      addRefToFileMap(refsByFile, file, `${refPrefix} (invalid n_clients ${nClients})`);
+      return;
+    }
+    if (!Number.isFinite(fUsed)) {
+      mismatches++;
+      addRefToFileMap(refsByFile, file, `${refPrefix} (invalid f_used ${fUsed})`);
+      return;
+    }
+    const expected = getExpectedF(ratio, nClients);
+    if (fUsed !== expected) {
+      mismatches++;
+      addRefToFileMap(refsByFile, file, formatMismatchRef(expected));
+    }
+  };
 
   if (store.exact_twin) {
+    const etFile = getFileNameForKey(store, 'exact_twin', 'exact_twin.csv');
     for (const row of store.exact_twin) {
-      const expected = getExpectedF(row.ratio, row.n_clients);
-      if (row.f_used !== expected) {
-        mismatches++;
-        pushRunRef(sampleRefs, `${row.row_key} (got ${row.f_used}, expected ${expected})`);
-      }
+      checkR3Row(
+        etFile,
+        row.row_key,
+        row.ratio,
+        row.n_clients,
+        row.f_used,
+        (expected) => `${row.row_key} (got ${row.f_used}, expected ${expected})`
+      );
     }
   }
 
   if (store.f_manifest) {
     const fFile = getFileNameForKey(store, 'f_manifest', 'f_manifest.csv');
     for (const row of store.f_manifest) {
-      const expected = getExpectedF(row.ratio, row.n_clients);
-      if (row.f_used !== expected) {
-        mismatches++;
-        pushRunRef(
-          sampleRefs,
-          `${fFile}:${row.aggregator}@${row.ratio} (${row.f_used} != ${expected})`
-        );
-      }
+      const refPrefix = `${fFile}:${row.aggregator}@${row.ratio}`;
+      checkR3Row(
+        fFile,
+        refPrefix,
+        row.ratio,
+        row.n_clients,
+        row.f_used,
+        (expected) => `${refPrefix} (${row.f_used} != ${expected})`
+      );
     }
   }
 
@@ -648,24 +818,26 @@ function evaluateR3(store: BenchDataStore): GateFinding {
       ) {
         continue;
       }
-      const expected = getExpectedF(row.ratio, row.n_clients);
-      if (row.f_used !== expected) {
-        mismatches++;
-        pushRunRef(
-          sampleRefs,
-          `${custom.fileName}:row ${i + 1} (got ${row.f_used}, expected ${expected})`
-        );
-      }
+      const refPrefix = `${custom.fileName}:row ${i + 1}`;
+      checkR3Row(
+        custom.fileName,
+        refPrefix,
+        row.ratio,
+        row.n_clients,
+        row.f_used,
+        (expected) => `${refPrefix} (got ${row.f_used}, expected ${expected})`
+      );
     }
   }
 
   if (mismatches > 0) {
+    const failingFiles = [...refsByFile.keys()];
     return {
       id: 'R3',
       status: 'fail',
-      summary: `Attacker count (f_used) does not match the rounded-up share of clients on ${mismatches} row${mismatches === 1 ? '' : 's'}.`,
+      summary: `Attacker count (f_used) does not match the rounded-up share of clients on ${mismatches} row${mismatches === 1 ? '' : 's'}${formatFileScope(failingFiles)}.`,
       affectedCount: mismatches,
-      sampleRefs,
+      sampleRefs: collectFairSampleRefs(refsByFile),
     };
   }
 
@@ -694,32 +866,38 @@ function evaluateR4(store: BenchDataStore): GateFinding {
   }
 
   let unflagged = 0;
-  const sampleRefs: string[] = [];
+  const refsByFile = new Map<string, string[]>();
   const failingLimits: string[] = [];
 
   const checkRow = (
+    file: string,
     ref: string,
     aggregator: string,
     ratio: number,
     nClients: number,
     invalid: 0 | 1
   ) => {
-    if (aggregator !== 'bulyan') return;
-    const ceiling = getByzantineCeiling(aggregator, nClients);
+    const normAgg = aggregator.trim().toLowerCase();
+    if (normAgg !== 'bulyan') return;
+    if (!Number.isFinite(ratio) || ratio < 0 || !Number.isFinite(nClients) || nClients <= 0) {
+      return;
+    }
+    const ceiling = getByzantineCeiling(normAgg, nClients);
     if (ceiling === null) return;
-    if (ratio > ceiling / nClients && invalid === 0) {
+    if (getExpectedF(ratio, nClients) > ceiling && invalid === 0) {
       unflagged++;
       const limitLabel = `${ceiling}/${nClients} = ${((ceiling / nClients) * 100).toFixed(1)}%`;
       if (!failingLimits.includes(limitLabel)) {
         failingLimits.push(limitLabel);
       }
-      pushRunRef(sampleRefs, ref);
+      addRefToFileMap(refsByFile, file, ref);
     }
   };
 
   if (store.breaking_point) {
+    const bpFile = getFileNameForKey(store, 'breaking_point', 'breaking_point.csv');
     for (const row of store.breaking_point) {
-      checkRow(row.run_id, row.aggregator, row.ratio, DEFAULT_N_CLIENTS, row.invalid);
+      checkRow(bpFile, row.run_id, row.aggregator, row.ratio, DEFAULT_N_CLIENTS, row.invalid);
     }
   }
 
@@ -727,6 +905,7 @@ function evaluateR4(store: BenchDataStore): GateFinding {
     const fFile = getFileNameForKey(store, 'f_manifest', 'f_manifest.csv');
     for (const row of store.f_manifest) {
       checkRow(
+        fFile,
         `${fFile}:${row.aggregator}@${row.ratio}`,
         row.aggregator,
         row.ratio,
@@ -737,8 +916,9 @@ function evaluateR4(store: BenchDataStore): GateFinding {
   }
 
   if (store.ablation) {
+    const abFile = getFileNameForKey(store, 'ablation', 'ablation.csv');
     for (const row of store.ablation) {
-      checkRow(row.run_id, row.aggregator, row.ratio, DEFAULT_N_CLIENTS, row.invalid);
+      checkRow(abFile, row.run_id, row.aggregator, row.ratio, DEFAULT_N_CLIENTS, row.invalid);
     }
   }
 
@@ -746,28 +926,29 @@ function evaluateR4(store: BenchDataStore): GateFinding {
     const hasNClients = custom.columns.includes('n_clients');
     for (let i = 0; i < custom.rows.length; i++) {
       const row = custom.rows[i];
-      if (typeof row.aggregator !== 'string' || typeof row.ratio !== 'number') continue;
+      if (typeof row.aggregator !== 'string' || !isFiniteNumber(row.ratio)) continue;
       const nClients =
-        hasNClients && typeof row.n_clients === 'number' && Number.isFinite(row.n_clients) && row.n_clients > 0
+        hasNClients && isFiniteNumber(row.n_clients) && row.n_clients > 0
           ? row.n_clients
           : DEFAULT_N_CLIENTS;
-      const invalid: 0 | 1 = row.invalid === 1 ? 1 : 0;
+      const invalid: 0 | 1 = parseBinaryFlag(row.invalid);
       const ref =
         typeof row.run_id === 'string' && row.run_id
           ? row.run_id
           : `${custom.fileName}:row ${i + 1}`;
-      checkRow(ref, row.aggregator, row.ratio, nClients, invalid);
+      checkRow(custom.fileName, ref, row.aggregator, row.ratio, nClients, invalid);
     }
   }
 
   if (unflagged > 0) {
     const limitSummary = failingLimits.join(', ');
+    const failingFiles = [...refsByFile.keys()];
     return {
       id: 'R4',
       status: 'fail',
-      summary: `${unflagged} out-of-bound bulyan run${unflagged === 1 ? '' : 's'} exceeded the safety limit (${limitSummary}) without being marked invalid.`,
+      summary: `${unflagged} out-of-bound bulyan run${unflagged === 1 ? '' : 's'} exceeded the safety limit (${limitSummary})${formatFileScope(failingFiles)} without being marked invalid.`,
       affectedCount: unflagged,
-      sampleRefs,
+      sampleRefs: collectFairSampleRefs(refsByFile),
     };
   }
 
@@ -796,16 +977,18 @@ function evaluateR5(store: BenchDataStore): GateFinding {
   }
 
   let violations = 0;
-  const sampleRefs: string[] = [];
+  const refsByFile = new Map<string, string[]>();
 
   if (store.exact_twin) {
+    const etFile = getFileNameForKey(store, 'exact_twin', 'exact_twin.csv');
     for (const row of store.exact_twin) {
-      if (row.mae === null || row.mae_train === null) continue;
-      const cleanOverfit = row.arm === 'clean' && row.mae_train >= row.mae;
+      if (!isFiniteNumber(row.mae) || !isFiniteNumber(row.mae_train)) continue;
+      const arm = row.arm.trim().toLowerCase();
+      const cleanOverfit = arm === 'clean' && row.mae_train >= row.mae;
       const exactLeak = row.mae_train === row.mae;
       if (cleanOverfit || exactLeak) {
         violations++;
-        pushRunRef(sampleRefs, row.row_key);
+        addRefToFileMap(refsByFile, etFile, row.row_key);
       }
     }
   }
@@ -815,28 +998,31 @@ function evaluateR5(store: BenchDataStore): GateFinding {
     const hasAttack = custom.columns.includes('attack');
     for (let i = 0; i < custom.rows.length; i++) {
       const row = custom.rows[i];
-      if (typeof row.mae !== 'number' || typeof row.mae_train !== 'number') continue;
+      if (!isFiniteNumber(row.mae) || !isFiniteNumber(row.mae_train)) continue;
+      const arm = typeof row.arm === 'string' ? row.arm.trim().toLowerCase() : '';
+      const attack = typeof row.attack === 'string' ? row.attack.trim().toLowerCase() : '';
       const isClean = hasArm
-        ? row.arm === 'clean'
+        ? arm === 'clean'
         : hasAttack
-          ? row.attack === 'none' || row.attack === 'clean'
+          ? attack === 'none' || attack === 'clean' || attack === 'benign'
           : true;
       const cleanOverfit = isClean && row.mae_train >= row.mae;
       const exactLeak = row.mae_train === row.mae;
       if (cleanOverfit || exactLeak) {
         violations++;
-        pushRunRef(sampleRefs, `${custom.fileName}:row ${i + 1}`);
+        addRefToFileMap(refsByFile, custom.fileName, `${custom.fileName}:row ${i + 1}`);
       }
     }
   }
 
   if (violations > 0) {
+    const failingFiles = [...refsByFile.keys()];
     return {
       id: 'R5',
       status: 'fail',
-      summary: `${violations} row${violations === 1 ? '' : 's'} showed training error matching or exceeding held-out test error.`,
+      summary: `${violations} row${violations === 1 ? '' : 's'}${formatFileScope(failingFiles)} showed training error matching or exceeding held-out test error.`,
       affectedCount: violations,
-      sampleRefs,
+      sampleRefs: collectFairSampleRefs(refsByFile),
     };
   }
 
@@ -867,13 +1053,18 @@ function evaluateR6(store: BenchDataStore): GateFinding {
   }
 
   let violations = 0;
-  const sampleRefs: string[] = [];
+  const refsByFile = new Map<string, string[]>();
 
   if (store.exact_twin) {
+    const etFile = getFileNameForKey(store, 'exact_twin', 'exact_twin.csv');
     for (const row of store.exact_twin) {
-      if (row.attack_reached === 1 && (row.attack === 'none' || row.arm === 'clean')) {
+      const arm = row.arm.trim().toLowerCase();
+      const attack = row.attack.trim().toLowerCase();
+      const isClean =
+        arm === 'clean' || attack === 'none' || attack === 'clean' || attack === 'benign';
+      if (row.attack_reached === 1 && isClean) {
         violations++;
-        pushRunRef(sampleRefs, row.row_key);
+        addRefToFileMap(refsByFile, etFile, row.row_key);
       }
     }
   }
@@ -881,20 +1072,25 @@ function evaluateR6(store: BenchDataStore): GateFinding {
   for (const custom of customR6) {
     for (let i = 0; i < custom.rows.length; i++) {
       const row = custom.rows[i];
-      if (row.attack_reached === 1 && (row.attack === 'none' || row.arm === 'clean')) {
+      const arm = typeof row.arm === 'string' ? row.arm.trim().toLowerCase() : '';
+      const attack = typeof row.attack === 'string' ? row.attack.trim().toLowerCase() : '';
+      const isClean =
+        arm === 'clean' || attack === 'none' || attack === 'clean' || attack === 'benign';
+      if (parseBinaryFlag(row.attack_reached) === 1 && isClean) {
         violations++;
-        pushRunRef(sampleRefs, `${custom.fileName}:row ${i + 1}`);
+        addRefToFileMap(refsByFile, custom.fileName, `${custom.fileName}:row ${i + 1}`);
       }
     }
   }
 
   if (violations > 0) {
+    const failingFiles = [...refsByFile.keys()];
     return {
       id: 'R6',
       status: 'fail',
-      summary: `${violations} clean baseline row${violations === 1 ? '' : 's'} recorded an attack as reaching aggregation.`,
+      summary: `${violations} clean baseline row${violations === 1 ? '' : 's'}${formatFileScope(failingFiles)} recorded an attack as reaching aggregation.`,
       affectedCount: violations,
-      sampleRefs,
+      sampleRefs: collectFairSampleRefs(refsByFile),
     };
   }
 
@@ -1111,73 +1307,100 @@ export function auditProseNumbers(prose: string, store: BenchDataStore): ProseAu
   }
 
   const pool = buildProvenancePool(store);
-  const regex =
-    /(?<![A-Za-z0-9_.])(?:-?(?:\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:[.,]\d+)?(?:[eE][+-]?\d+)?))(?![A-Za-z0-9_])/g;
+  const numCore = String.raw`(?:\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:[.,]\d+)?(?:[eE][+-]?\d+)?)`;
+  const regex = new RegExp(
+    String.raw`(?<![A-Za-z0-9_.\-–])(-?${numCore}(?:[-–]${numCore})*)(?![A-Za-z0-9_])`,
+    'g'
+  );
+  const firstPartRegex = new RegExp(`^-?${numCore}`);
+  const nextPartRegex = new RegExp(`^${numCore}`);
   const tokens: ProseNumberToken[] = [];
   const untraceableRefs: string[] = [];
 
   for (const match of prose.matchAll(regex)) {
-    const raw = match[0];
-    const start = match.index ?? 0;
-    const end = start + raw.length;
+    const rawGroup = match[0];
+    const groupStart = match.index ?? 0;
+    const subTokens: Array<{ raw: string; start: number; end: number }> = [];
+    const firstMatch = rawGroup.match(firstPartRegex);
+    if (firstMatch) {
+      subTokens.push({
+        raw: firstMatch[0],
+        start: groupStart,
+        end: groupStart + firstMatch[0].length,
+      });
+      let pos = firstMatch[0].length;
+      while (pos < rawGroup.length) {
+        pos += 1; // skip '-' or '–' separator
+        const nextMatch = rawGroup.slice(pos).match(nextPartRegex);
+        if (!nextMatch) break;
+        subTokens.push({
+          raw: nextMatch[0],
+          start: groupStart + pos,
+          end: groupStart + pos + nextMatch[0].length,
+        });
+        pos += nextMatch[0].length;
+      }
+    }
 
-    const candidates: number[] = [];
-    if (/^-?\d{1,3}(?:,\d{3})+$/.test(raw)) {
-      const asInt = Number(raw.replace(/,/g, ''));
-      const asDec = Number(raw.replace(/,/g, '.'));
-      if (pool.has(String(asInt))) {
-        candidates.push(asInt);
+    for (const { raw, start, end } of subTokens) {
+      const candidates: number[] = [];
+      if (/^-?\d{1,3}(?:,\d{3})+$/.test(raw)) {
+        const asInt = Number(raw.replace(/,/g, ''));
+        const asDec = Number(raw.replace(/,/g, '.'));
+        if (pool.has(String(asInt))) {
+          candidates.push(asInt);
+        } else {
+          candidates.push(asDec, asInt);
+        }
+      } else if (raw.includes(',') && !raw.includes('.')) {
+        candidates.push(Number(raw.replace(',', '.')));
       } else {
-        candidates.push(asDec, asInt);
+        candidates.push(Number(raw.replace(/,/g, '')));
       }
-    } else if (raw.includes(',') && !raw.includes('.')) {
-      candidates.push(Number(raw.replace(',', '.')));
-    } else {
-      candidates.push(Number(raw.replace(/,/g, '')));
-    }
 
-    let hit: ProvenanceEntry | null = null;
-    let chosenValue = candidates[0];
+      let hit: ProvenanceEntry | null = null;
+      let chosenValue = candidates[0];
 
-    const lookupBucket = (candidate: number): ProvenanceBucket | undefined =>
-      pool.get(String(candidate)) ?? pool.get(candidate.toFixed(6).replace(/\.?0+$/, ''));
+      const lookupBucket = (candidate: number): ProvenanceBucket | undefined =>
+        pool.get(String(candidate)) ?? pool.get(candidate.toFixed(6).replace(/\.?0+$/, ''));
 
-    // Prioritize 'metric' provenance matches over 'metadata' matches
-    for (const candidate of candidates) {
-      if (!Number.isFinite(candidate)) continue;
-      const bucket = lookupBucket(candidate);
-      if (bucket && bucket.metrics.length > 0) {
-        hit = bucket.metrics[0];
-        chosenValue = candidate;
-        break;
-      }
-    }
-
-    if (!hit) {
+      // Prioritize 'metric' provenance matches over 'metadata' matches
       for (const candidate of candidates) {
         if (!Number.isFinite(candidate)) continue;
         const bucket = lookupBucket(candidate);
-        if (bucket && bucket.metadata.length > 0) {
-          hit = bucket.metadata[0];
+        if (bucket && bucket.metrics.length > 0) {
+          hit = bucket.metrics[0];
           chosenValue = candidate;
           break;
         }
       }
-    }
 
-    tokens.push({
-      raw,
-      start,
-      end,
-      normalizedValue: chosenValue,
-      matched: hit !== null,
-      sourceFile: hit?.sourceFile ?? null,
-      provenanceRef: hit?.provenanceRef ?? null,
-      matchKind: hit?.matchKind ?? null,
-    });
+      if (!hit) {
+        for (const candidate of candidates) {
+          if (!Number.isFinite(candidate)) continue;
+          const bucket = lookupBucket(candidate);
+          if (bucket && bucket.metadata.length > 0) {
+            hit = bucket.metadata[0];
+            chosenValue = candidate;
+            break;
+          }
+        }
+      }
 
-    if (!hit) {
-      pushRunRef(untraceableRefs, raw);
+      tokens.push({
+        raw,
+        start,
+        end,
+        normalizedValue: chosenValue,
+        matched: hit !== null,
+        sourceFile: hit?.sourceFile ?? null,
+        provenanceRef: hit?.provenanceRef ?? null,
+        matchKind: hit?.matchKind ?? null,
+      });
+
+      if (!hit) {
+        pushRunRef(untraceableRefs, raw);
+      }
     }
   }
 
@@ -1185,6 +1408,10 @@ export function auditProseNumbers(prose: string, store: BenchDataStore): ProseAu
   const untraceableCount = tokens.length - matchedCount;
 
   if (untraceableCount > 0) {
+    const extraUntraceable =
+      untraceableCount > untraceableRefs.length
+        ? ` (+${untraceableCount - untraceableRefs.length} more)`
+        : '';
     return {
       tokens,
       matchedCount,
@@ -1192,7 +1419,7 @@ export function auditProseNumbers(prose: string, store: BenchDataStore): ProseAu
       finding: {
         id: 'R7',
         status: 'fail',
-        summary: `Found ${untraceableCount} untraceable number(s) in prose: ${untraceableRefs.join(', ')}`,
+        summary: `Found ${untraceableCount} untraceable number(s) in prose: ${untraceableRefs.join(', ')}${extraUntraceable}`,
         affectedCount: untraceableCount,
         sampleRefs: untraceableRefs,
       },
@@ -1392,6 +1619,7 @@ function evaluateR8(store: BenchDataStore): GateFinding {
   const v3Tables: Array<{
     file: string;
     isTier1Like: boolean;
+    isCustom: boolean;
     rows: Array<{
       aggregator: string;
       attack: string;
@@ -1402,10 +1630,10 @@ function evaluateR8(store: BenchDataStore): GateFinding {
       noise_pct?: number | null;
     }> | null;
   }> = [
-    { file: getFileNameForKey(store, 'tier1', 'tier1.csv'), isTier1Like: true, rows: store.tier1 },
-    { file: getFileNameForKey(store, 'clean_grid', 'clean_grid.csv'), isTier1Like: false, rows: store.clean_grid },
-    { file: getFileNameForKey(store, 'ablation', 'ablation.csv'), isTier1Like: false, rows: store.ablation },
-    { file: getFileNameForKey(store, 'breaking_point', 'breaking_point.csv'), isTier1Like: false, rows: store.breaking_point },
+    { file: getFileNameForKey(store, 'tier1', 'tier1.csv'), isTier1Like: true, isCustom: false, rows: store.tier1 },
+    { file: getFileNameForKey(store, 'clean_grid', 'clean_grid.csv'), isTier1Like: false, isCustom: false, rows: store.clean_grid },
+    { file: getFileNameForKey(store, 'ablation', 'ablation.csv'), isTier1Like: false, isCustom: false, rows: store.ablation },
+    { file: getFileNameForKey(store, 'breaking_point', 'breaking_point.csv'), isTier1Like: false, isCustom: false, rows: store.breaking_point },
   ];
 
   for (const custom of store.customCsvs) {
@@ -1417,19 +1645,19 @@ function evaluateR8(store: BenchDataStore): GateFinding {
           (r) =>
             typeof r.aggregator === 'string' &&
             typeof r.attack === 'string' &&
-            typeof r.ratio === 'number' &&
-            typeof r.seed === 'number'
+            isFiniteNumber(r.ratio) &&
+            isFiniteNumber(r.seed)
         )
         .map((r) => ({
           aggregator: String(r.aggregator),
           attack: String(r.attack),
           ratio: Number(r.ratio),
           seed: Number(r.seed),
-          mae: typeof r.mae === 'number' ? r.mae : null,
-          intensity: typeof r.intensity === 'number' ? r.intensity : undefined,
-          noise_pct: typeof r.noise_pct === 'number' ? r.noise_pct : undefined,
+          mae: isFiniteNumber(r.mae) ? r.mae : null,
+          intensity: isFiniteNumber(r.intensity) ? r.intensity : undefined,
+          noise_pct: isFiniteNumber(r.noise_pct) ? r.noise_pct : undefined,
         }));
-      v3Tables.push({ file: custom.fileName, isTier1Like: true, rows: mapped });
+      v3Tables.push({ file: custom.fileName, isTier1Like: true, isCustom: true, rows: mapped });
     }
   }
 
@@ -1443,8 +1671,9 @@ function evaluateR8(store: BenchDataStore): GateFinding {
     };
   }
 
-  let affected = 0;
-  const sampleRefs: string[] = [];
+  let intraAffected = 0;
+  let crossAffected = 0;
+  const refsByFile = new Map<string, string[]>();
   const collapsedAggregators = new Set<string>();
 
   // 1) Intra-cell distinct MAE (< 8 out of >= 10 seeds), preserving intensity & noise_pct axes
@@ -1452,7 +1681,7 @@ function evaluateR8(store: BenchDataStore): GateFinding {
     if (!src.rows) continue;
     const byCell = new Map<string, number[]>();
     for (const row of src.rows) {
-      if (row.mae === null) continue;
+      if (!isFiniteNumber(row.mae)) continue;
       const cellKey = `${row.aggregator}|${row.attack}|${row.ratio}|${row.intensity ?? ''}|${row.noise_pct ?? ''}`;
       const list = byCell.get(cellKey);
       if (list) list.push(row.mae);
@@ -1462,14 +1691,14 @@ function evaluateR8(store: BenchDataStore): GateFinding {
       if (values.length >= INTRA_CELL_MIN_SEEDS) {
         const distinct = new Set(values.map(toFixed6)).size;
         if (distinct < INTRA_CELL_MIN_DISTINCT) {
-          affected++;
-          pushRunRef(sampleRefs, `${src.file}:${cellKey} (${distinct}/${values.length})`);
+          intraAffected++;
+          addRefToFileMap(refsByFile, src.file, `${src.file}:${cellKey} (${distinct}/${values.length})`);
         }
       }
     }
   }
 
-  // 2) Cross-attack collapse per (aggregator, ratio, seed) across tier1 and matching custom multi-attack tables
+  // 2) Cross-attack collapse per (aggregator, ratio, intensity, noise_pct, seed) across tier1 and matching custom multi-attack tables
   for (const src of v3Tables) {
     if (!src.isTier1Like || !src.rows) continue;
     const byAggRatioSeed = new Map<
@@ -1477,8 +1706,8 @@ function evaluateR8(store: BenchDataStore): GateFinding {
       { aggregator: string; seed: number; byMae: Map<string, Set<string>> }
     >();
     for (const row of src.rows) {
-      if (row.mae === null) continue;
-      const groupKey = `${row.aggregator}|${row.ratio}|${row.seed}`;
+      if (!isFiniteNumber(row.mae)) continue;
+      const groupKey = `${row.aggregator}|${row.ratio}|${row.intensity ?? ''}|${row.noise_pct ?? ''}|${row.seed}`;
       let group = byAggRatioSeed.get(groupKey);
       if (!group) {
         group = { aggregator: row.aggregator, seed: row.seed, byMae: new Map() };
@@ -1496,26 +1725,35 @@ function evaluateR8(store: BenchDataStore): GateFinding {
     for (const group of byAggRatioSeed.values()) {
       for (const attacks of group.byMae.values()) {
         if (attacks.size >= CROSS_ATTACK_THRESHOLD) {
-          affected++;
+          crossAffected++;
           collapsedAggregators.add(group.aggregator);
-          pushRunRef(sampleRefs, `${group.aggregator}|${group.seed}`);
+          const ref = src.isCustom
+            ? `${src.file}:${group.aggregator}|${group.seed}`
+            : `${group.aggregator}|${group.seed}`;
+          addRefToFileMap(refsByFile, src.file, ref);
           break;
         }
       }
     }
   }
 
+  const affected = intraAffected + crossAffected;
   if (affected > 0) {
-    const summary =
-      collapsedAggregators.size > 0
-        ? `Identical errors across attacks under ${[...collapsedAggregators].join(', ')} (${affected} cases) — attackers were likely blocked early.`
-        : `Low seed-to-seed variation across ${affected} experiment cell${affected === 1 ? '' : 's'}.`;
+    const fileScope = formatFileScope([...refsByFile.keys()]);
+    let summary: string;
+    if (crossAffected > 0 && intraAffected > 0) {
+      summary = `Identical errors across attacks under ${[...collapsedAggregators].join(', ')} (${crossAffected} cross-attack case${crossAffected === 1 ? '' : 's'}) and low seed-to-seed variation in ${intraAffected} cell${intraAffected === 1 ? '' : 's'}${fileScope}.`;
+    } else if (crossAffected > 0) {
+      summary = `Identical errors across attacks under ${[...collapsedAggregators].join(', ')} (${crossAffected} cases)${fileScope} — attackers were likely blocked early.`;
+    } else {
+      summary = `Low seed-to-seed variation across ${intraAffected} experiment cell${intraAffected === 1 ? '' : 's'}${fileScope}.`;
+    }
     return {
       id: 'R8',
       status: 'fail',
       summary,
       affectedCount: affected,
-      sampleRefs,
+      sampleRefs: collectFairSampleRefs(refsByFile),
     };
   }
 

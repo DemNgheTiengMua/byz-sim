@@ -321,7 +321,7 @@ export function FaultLabView() {
   };
 
   return (
-    <div className="h-full w-full overflow-y-auto px-4 pb-28 pt-36 sm:px-6 lg:pl-10 lg:pr-72 lg:pt-24 xl:pr-80">
+    <div className="h-full w-full overflow-y-auto px-4 pb-28 pt-36 sm:px-6 lg:px-10 lg:pt-24">
       <div className="mx-auto max-w-4xl space-y-6 xl:max-w-5xl">
         {/* Workbench Header + Loaded Scope */}
         <section className="space-y-4 rounded-2xl border border-border bg-card/95 p-5 shadow-xl backdrop-blur-md">

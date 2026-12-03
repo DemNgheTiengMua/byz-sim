@@ -291,3 +291,320 @@ describe('Seam 3: Store Fault Lifecycle & Reset to Clean State (T5-T8)', () => {
     expect(useBenchStore.getState().gateFindings.find((g) => g.id === 'R3')?.status).toBe('pass');
   });
 });
+
+describe('Seam 4: Hardened Integrity Edge Cases (Patches 1-8)', () => {
+  it('R1: fair round-robin multi-file sampleRefs, no double-counting rows across frozen columns, clean_grid intensity exemption, and axis exclusions', async () => {
+    // File 1 has 18 collapsed 10-seed cells (>16 limit) so naive truncation would crowd out File 2 & File 3
+    const file1Rows = ['aggregator,attack,ratio,seed,mae'];
+    for (let c = 0; c < 18; c++) {
+      for (let s = 0; s < 10; s++) {
+        file1Rows.push(`fedavg_weighted,atk_${c},0.${(c % 4) + 1},${s},15.5`);
+      }
+    }
+    // File 2 has 1 collapsed cell
+    const file2Rows = ['aggregator,attack,ratio,seed,mae'];
+    for (let s = 0; s < 10; s++) {
+      file2Rows.push(`krum,sign_flip,0.1,${s},18.2`);
+    }
+    // File 3 has 2 frozen columns (mae & rmse) over 5 rows -> affected rows for File 3 must be 5, NOT 10
+    const file3Rows = [
+      'aggregator,attack,ratio,rounds,epochs,k,year,partition,mae,rmse',
+      'bulyan,min_max,0.2,110,50,3,2019,1,16.1,24.2',
+      'bulyan,min_max,0.2,110,50,3,2019,1,16.1,24.2',
+      'bulyan,min_max,0.2,110,50,3,2019,1,16.1,24.2',
+      'bulyan,min_max,0.2,110,50,3,2019,1,16.1,24.2',
+      'bulyan,min_max,0.2,110,50,3,2019,1,16.1,24.2',
+    ];
+
+    const res = await ingestFileBatch(
+      [
+        { name: 'file1_cells.csv', content: file1Rows.join('\n'), sizeBytes: 1000 },
+        { name: 'file2_cell.csv', content: file2Rows.join('\n'), sizeBytes: 500 },
+        { name: 'file3_cols.csv', content: file3Rows.join('\n'), sizeBytes: 500 },
+      ],
+      createEmptyStore(),
+      { targetSlot: 'custom' }
+    );
+    expect(res.errors).toEqual([]);
+
+    const r1 = evaluateAuditGates(res.store).find((g) => g.id === 'R1');
+    expect(r1?.status).toBe('fail');
+    expect(r1?.summary).toContain('across 3 files (file1_cells.csv, file2_cell.csv, file3_cols.csv)');
+    // 18*10 (file1) + 10 (file2) + max(5, 5) (file3) = 195
+    expect(r1?.affectedCount).toBe(195);
+    expect(r1?.sampleRefs).toHaveLength(16);
+    expect(r1?.sampleRefs.some((ref) => ref.startsWith('file1_cells.csv:'))).toBe(true);
+    expect(r1?.sampleRefs.some((ref) => ref.startsWith('file2_cell.csv:'))).toBe(true);
+    expect(r1?.sampleRefs.some((ref) => ref.startsWith('file3_cols.csv:'))).toBe(true);
+
+    // Real clean_grid.csv (attack=none, ratio=0, intensity=0) must NOT false-positive intensity=0
+    const cleanGridRes = await ingestFileBatch([readFixture('clean_grid.csv')], createEmptyStore());
+    const cleanGridR1 = evaluateAuditGates(cleanGridRes.store).find((g) => g.id === 'R1');
+    expect(cleanGridR1?.sampleRefs.some((ref) => ref.includes('intensity=0'))).toBe(false);
+
+    // Custom CSV with constant axis columns (ratio, rounds, epochs, k, year, partition) & clean-only intensity=0 passes R1
+    const cleanAxisCsv =
+      'attack,ratio,intensity,rounds,epochs,k,year,partition,mae\n' +
+      'none,0,0,110,50,3,2019,1,14.5\n' +
+      'clean,0,0,110,50,3,2019,1,14.9\n';
+    const cleanAxisRes = await ingestFileBatch(
+      [{ name: 'axis_only.csv', content: cleanAxisCsv, sizeBytes: cleanAxisCsv.length }],
+      createEmptyStore(),
+      { targetSlot: 'custom' }
+    );
+    expect(evaluateAuditGates(cleanAxisRes.store).find((g) => g.id === 'R1')?.status).toBe('pass');
+  });
+
+  it('SCHEMA: appends multi-file count and fair column-level sampleRefs', () => {
+    const gates = evaluateAuditGates(createEmptyStore(), {
+      schemaErrors: [
+        { fileName: 'a.csv', rowNumber: 1, columnName: 'mae', message: 'Missing mae' },
+        { fileName: 'a.csv', rowNumber: 1, columnName: 'rmse', message: 'Missing rmse' },
+        { fileName: 'b.csv', rowNumber: 1, columnName: 'attack_reached', message: 'Missing attack_reached' },
+      ],
+    });
+    const schema = gates.find((g) => g.id === 'SCHEMA');
+    expect(schema?.status).toBe('fail');
+    expect(schema?.affectedCount).toBe(3);
+    expect(schema?.summary).toContain('(+2 more across 2 files)');
+    expect(schema?.sampleRefs).toEqual(['a.csv:mae', 'b.csv:attack_reached', 'a.csv:rmse']);
+  });
+
+  it('R3: fixes IEEE-754 binary float drift and flags out-of-range ratios or invalid n_clients', async () => {
+    expect(getExpectedF(0.14, 50)).toBe(7);
+    expect(getExpectedF(0.07, 100)).toBe(7);
+    expect(getExpectedF(0.28, 25)).toBe(7);
+    expect(getExpectedF(0.2, 22)).toBe(5);
+    expect(getExpectedF(0, 22)).toBe(0);
+
+    const validFloatCsv =
+      'ratio,n_clients,f_used\n' +
+      '0.14,50,7\n' +
+      '0.07,100,7\n' +
+      '0.28,25,7\n';
+    const validRes = await ingestFileBatch(
+      [{ name: 'r3_float.csv', content: validFloatCsv, sizeBytes: validFloatCsv.length }],
+      createEmptyStore(),
+      { targetSlot: 'custom' }
+    );
+    expect(evaluateAuditGates(validRes.store).find((g) => g.id === 'R3')?.status).toBe('pass');
+
+    const badRangeCsv =
+      'ratio,n_clients,f_used\n' +
+      '-0.1,50,0\n' +
+      '1.2,50,60\n' +
+      '0.2,0,0\n';
+    const badRes = await ingestFileBatch(
+      [{ name: 'r3_bad_range.csv', content: badRangeCsv, sizeBytes: badRangeCsv.length }],
+      createEmptyStore(),
+      { targetSlot: 'custom' }
+    );
+    const badR3 = evaluateAuditGates(badRes.store).find((g) => g.id === 'R3');
+    expect(badR3?.status).toBe('fail');
+    expect(badR3?.affectedCount).toBe(3);
+    expect(badR3?.summary).toContain('in r3_bad_range.csv');
+  });
+
+  it('R4: case-insensitive Bulyan, clamps small n_clients at 0, parses string/boolean invalid, and formats multi-file summary', async () => {
+    expect(getByzantineCeiling('Bulyan', 22)).toBe(4);
+    expect(getByzantineCeiling('bulyan', 2)).toBe(0);
+    expect(getByzantineCeiling('KRUM', 2)).toBe(0);
+
+    // n_clients = 2 with ratio = 0 must NOT false-positive; invalid='true' and invalid='1' must be treated as invalid=1
+    const passCsv =
+      'aggregator,ratio,n_clients,invalid\n' +
+      'Bulyan,0,2,0\n' +
+      'BULYAN,0.3,22,true\n' +
+      'bulyan,0.3,22,1\n';
+    const passRes = await ingestFileBatch(
+      [{ name: 'r4_pass.csv', content: passCsv, sizeBytes: passCsv.length }],
+      createEmptyStore(),
+      { targetSlot: 'custom' }
+    );
+    expect(evaluateAuditGates(passRes.store).find((g) => g.id === 'R4')?.status).toBe('pass');
+
+    const failCsv1 = 'aggregator,ratio,n_clients,invalid\n Bulyan ,0.25,22,false\n';
+    const failCsv2 = 'aggregator,ratio,n_clients,invalid\nbulyan,0.30,22,0\n';
+    const failRes = await ingestFileBatch(
+      [
+        { name: 'r4_fail_a.csv', content: failCsv1, sizeBytes: failCsv1.length },
+        { name: 'r4_fail_b.csv', content: failCsv2, sizeBytes: failCsv2.length },
+      ],
+      createEmptyStore(),
+      { targetSlot: 'custom' }
+    );
+    const r4Fail = evaluateAuditGates(failRes.store).find((g) => g.id === 'R4');
+    expect(r4Fail?.status).toBe('fail');
+    expect(r4Fail?.affectedCount).toBe(2);
+    expect(r4Fail?.summary).toContain('across 2 files (r4_fail_a.csv, r4_fail_b.csv)');
+  });
+
+  it('R5 & R6: normalizes Clean/None/Benign labels and boolean/string attack_reached across custom CSVs', async () => {
+    const customCsv =
+      'aggregator,arm,attack,mae,mae_train,attack_reached\n' +
+      'bulyan, Clean , None ,14.5,14.8,true\n' +
+      'krum,attack,Benign,15.0,14.2,1\n';
+    const res = await ingestFileBatch(
+      [{ name: 'r56_norm.csv', content: customCsv, sizeBytes: customCsv.length }],
+      createEmptyStore(),
+      { targetSlot: 'custom' }
+    );
+    const gates = evaluateAuditGates(res.store);
+    const r5 = gates.find((g) => g.id === 'R5');
+    const r6 = gates.find((g) => g.id === 'R6');
+    expect(r5?.status).toBe('fail');
+    expect(r5?.affectedCount).toBe(1);
+    expect(r5?.summary).toContain('in r56_norm.csv');
+    expect(r6?.status).toBe('fail');
+    expect(r6?.affectedCount).toBe(2);
+    expect(r6?.summary).toContain('in r56_norm.csv');
+  });
+
+  it('R7: audits both endpoints of hyphen/en-dash numeric ranges, skips identifiers, and indicates >16 untraceable numbers', async () => {
+    const res = await ingestFileBatch(
+      [readFixture('tier1.csv'), readFixture('exact_twin.csv')],
+      createEmptyStore()
+    );
+    const rangeProse =
+      'In tier-1 and I5-N (rule R1), MAE spanned 14.659-99.123 and 14.659–99.456 vs negative -14.659.';
+    const rangeAudit = auditProseNumbers(rangeProse, res.store);
+
+    expect(rangeAudit.tokens.some((t) => t.raw === '1')).toBe(false);
+    expect(rangeAudit.tokens.some((t) => t.raw === '5')).toBe(false);
+    expect(rangeAudit.tokens.find((t) => t.raw === '99.123')?.matched).toBe(false);
+    expect(rangeAudit.tokens.find((t) => t.raw === '99.456')?.matched).toBe(false);
+    expect(rangeAudit.tokens.find((t) => t.raw === '-14.659')?.normalizedValue).toBe(-14.659);
+    expect(rangeAudit.matchedCount).toBe(2); // both 14.659 occurrences
+    expect(rangeAudit.untraceableCount).toBe(3); // 99.123, 99.456, -14.659
+
+    // 18 distinct untraceable numbers -> 16 sampleRefs + "(+2 more)" in summary
+    const manyNums = Array.from({ length: 18 }, (_, i) => `901.${i + 10}`).join(', ');
+    const manyAudit = auditProseNumbers(`Claims: ${manyNums}.`, res.store);
+    expect(manyAudit.untraceableCount).toBe(18);
+    expect(manyAudit.finding.sampleRefs).toHaveLength(16);
+    expect(manyAudit.finding.summary).toContain('(+2 more)');
+  });
+
+  it('R8: isolates cross-attack grouping by intensity/noise_pct and reports combined cross-attack + intra-cell counts', async () => {
+    // 2 intensities x 4 attacks each with identical MAE across attacks -> 4 per group (< 8), must PASS R8
+    const isolatedRows = ['aggregator,attack,ratio,intensity,seed,mae'];
+    for (const intensity of [0.2, 0.8]) {
+      for (let a = 0; a < 4; a++) {
+        for (let s = 0; s < 10; s++) {
+          isolatedRows.push(`krum,atk_${intensity}_${a},0.1,${intensity},${s},${(15 + s * 0.1).toFixed(3)}`);
+        }
+      }
+    }
+    const isolatedRes = await ingestFileBatch(
+      [{ name: 'r8_iso.csv', content: isolatedRows.join('\n'), sizeBytes: 1000 }],
+      createEmptyStore(),
+      { targetSlot: 'custom' }
+    );
+    expect(evaluateAuditGates(isolatedRes.store).find((g) => g.id === 'R8')?.status).toBe('pass');
+
+    // Combine real tier1.csv (10 cross-attack krum collapses) + custom intra-cell seed collapse
+    const tier1Res = await ingestFileBatch([readFixture('tier1.csv')], createEmptyStore());
+    const intraRows = ['aggregator,attack,ratio,seed,mae'];
+    for (let s = 0; s < 10; s++) {
+      intraRows.push(`bulyan,sign_flip,0.1,${s},${s < 6 ? 15.1 : 15.1 + s}`);
+    }
+    const combinedRes = await ingestFileBatch(
+      [{ name: 'r8_intra.csv', content: intraRows.join('\n'), sizeBytes: 500 }],
+      tier1Res.store,
+      { targetSlot: 'custom' }
+    );
+    const r8 = evaluateAuditGates(combinedRes.store).find((g) => g.id === 'R8');
+    expect(r8?.status).toBe('fail');
+    expect(r8?.summary).toMatch(/\d+ cross-attack cases/);
+    expect(r8?.summary).toContain('1 cell');
+    expect(r8?.summary).toContain('across 2 files (r8_intra.csv, tier1.csv)');
+    expect(r8?.sampleRefs.some((ref) => ref.startsWith('r8_intra.csv:'))).toBe(true);
+    expect(r8?.sampleRefs.some((ref) => ref.startsWith('krum|') || ref.startsWith('bulyan|'))).toBe(
+      true
+    );
+  });
+
+  it('R2 & finite guards: ablation/clean_grid signatures distinguish attack/ratio and NaN/Infinity never throw', () => {
+    const store = createEmptyStore();
+    store.ablation = [
+      {
+        run_id: 'ab_fedavg_client_8_r20_i50_s00',
+        aggregator: 'fedavg_weighted',
+        attack: 'alie_z1',
+        ratio: 0.2,
+        intensity: 0.5,
+        seed: 0,
+        r_conv: 100,
+        mae: 19.1,
+        rmse: 28.3,
+        mean_magnitude: 0.01,
+        worst_client_mae: 21.0,
+        p90_client_mae: 20.5,
+        wall_s: 6.1,
+        invalid: 0,
+        noise_pct: null,
+      },
+      {
+        run_id: 'ab_fedavg_client_8_r20_i50_s01',
+        aggregator: 'fedavg_weighted',
+        attack: 'sign_flip',
+        ratio: 0.2,
+        intensity: 0.8,
+        seed: 1,
+        r_conv: 105,
+        mae: 19.1,
+        rmse: 28.3,
+        mean_magnitude: 0.02,
+        worst_client_mae: 21.1,
+        p90_client_mae: 20.6,
+        wall_s: 6.1,
+        invalid: 0,
+        noise_pct: null,
+      },
+    ];
+    store.clean_grid = [
+      {
+        run_id: 'cg_krum_n00_s00',
+        aggregator: 'krum',
+        attack: 'none',
+        ratio: 0,
+        intensity: 0,
+        seed: 0,
+        r_conv: 100,
+        mae: Number.NaN,
+        rmse: Number.POSITIVE_INFINITY,
+        mean_magnitude: null,
+        worst_client_mae: null,
+        p90_client_mae: null,
+        wall_s: 1.0,
+        invalid: 0,
+        noise_pct: 0,
+      },
+      {
+        run_id: 'cg_krum_n00_s01',
+        aggregator: 'krum',
+        attack: 'sign_flip',
+        ratio: 0.1,
+        intensity: 0.5,
+        seed: 1,
+        r_conv: 110,
+        mae: 16.5,
+        rmse: 25.0,
+        mean_magnitude: null,
+        worst_client_mae: null,
+        p90_client_mae: null,
+        wall_s: 1.0,
+        invalid: 0,
+        noise_pct: 0,
+      },
+    ];
+
+    const gates = evaluateAuditGates(store);
+    expect(gates.find((g) => g.id === 'R2')?.status).toBe('pass');
+    // clean_grid has NaN/Infinity (skipped safely without throwing or polluting R1), while ablation triggers R1 on constant mae/rmse
+    const r1 = gates.find((g) => g.id === 'R1');
+    expect(r1?.sampleRefs.some((ref) => ref.startsWith('clean_grid.csv:'))).toBe(false);
+    expect(gates.find((g) => g.id === 'R4')?.status).toBe('pass');
+    expect(gates.find((g) => g.id === 'R8')?.status).toBe('pass');
+  });
+});

@@ -6,6 +6,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MotionConfig } from 'motion/react';
 import { TooltipProvider } from '@/components/ui/tooltip';
+import { SAN_DIEGO_VIEW } from '@/core/mapData';
 import type { LocalGainLog, PartitionsCompareMap, SensorsGeoJSON } from '@/core/types';
 import { useBenchStore } from '@/store/useBenchStore';
 
@@ -361,6 +362,53 @@ describe('Seam 3: MapReplayView, Legend, SensorInspector, Partitions & Persisten
       dismissBtn?.click();
     });
     expect(useBenchStore.getState().mapAutoOfflineReason).toBeNull();
+  });
+
+  it('clicking All on MapLegend clears selectedClient and resets camera view via map.easeTo(SAN_DIEGO_VIEW)', async () => {
+    mountedRoot = createRoot(container);
+    await act(async () => {
+      mountedRoot?.render(
+        createElement(
+          MotionConfig,
+          { reducedMotion: 'user' },
+          createElement(TooltipProvider, null, createElement(MapReplayView)),
+        ),
+      );
+    });
+
+    const i5nBtn = findButtonByText(container, 'I5-N');
+    expect(i5nBtn).toBeDefined();
+    await act(async () => {
+      i5nBtn?.click();
+    });
+    expect(useBenchStore.getState().selectedClient).toBe('I5-N');
+    expect(mapSpyState.fitBoundsCalls).toHaveLength(1);
+
+    const legendSection = container.querySelector('section[aria-label="Client map legend"]');
+    expect(legendSection).not.toBeNull();
+    const allResetBtn = legendSection?.querySelector(
+      'button[aria-label="Reset client filter"]',
+    ) as HTMLButtonElement | null;
+    expect(allResetBtn).not.toBeNull();
+    expect(allResetBtn?.textContent).toContain('All');
+
+    const easeCountBefore = mapSpyState.easeToCalls.length;
+    await act(async () => {
+      allResetBtn?.click();
+    });
+
+    expect(useBenchStore.getState().selectedClient).toBeNull();
+    expect(mapSpyState.easeToCalls.length).toBeGreaterThan(easeCountBefore);
+    const lastEase = mapSpyState.easeToCalls[mapSpyState.easeToCalls.length - 1] as {
+      center?: [number, number];
+      zoom?: number;
+      pitch?: number;
+      bearing?: number;
+    };
+    expect(lastEase.center).toEqual(SAN_DIEGO_VIEW.center);
+    expect(lastEase.zoom).toBe(SAN_DIEGO_VIEW.zoom);
+    expect(lastEase.pitch).toBe(SAN_DIEGO_VIEW.pitch25D);
+    expect(lastEase.bearing).toBe(SAN_DIEGO_VIEW.bearing);
   });
 
   it('keeps MapLibre Map mounted across tab switches without re-initializing WebGL', async () => {

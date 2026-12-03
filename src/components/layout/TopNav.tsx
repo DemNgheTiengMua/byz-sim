@@ -61,7 +61,7 @@ export function TopNav() {
   return (
     <header
       data-map-clearance="header"
-      className="pointer-events-none fixed inset-x-0 top-0 z-50 flex max-w-full flex-wrap items-center justify-between gap-2 bg-gradient-to-b from-background/90 via-background/55 to-transparent px-3.5 pb-4 pt-3 sm:px-5 sm:pt-3.5 lg:grid lg:grid-cols-[1fr_auto_1fr]"
+      className="pointer-events-none fixed inset-x-0 top-0 z-50 flex max-w-full flex-wrap items-center justify-between gap-2 px-3.5 pb-4 pt-3 sm:px-5 sm:pt-3.5 lg:grid lg:grid-cols-[1fr_auto_1fr]"
     >
       {/* Minimal ByzBench home capsule */}
       <div className="pointer-events-auto flex shrink-0 items-center rounded-full border border-border/80 bg-card/90 p-1 shadow-sm backdrop-blur-md transition-colors hover:border-brand/50 lg:justify-self-start xl:p-1.5">
