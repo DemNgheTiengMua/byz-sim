@@ -43,6 +43,7 @@ import {
   getClientSummary,
   getOfflineBasemapGeoJson,
   getSanDiegoOverviewTileUrls,
+  SAN_DIEGO_INTRO_GROUND_VIEW,
   SAN_DIEGO_VIEW,
 } from '@/core/mapData';
 import { cn } from '@/lib/utils';
@@ -134,6 +135,7 @@ export function MapReplayView() {
   const latestRef = useRef({
     mapMode,
     theme,
+    pitch25D,
     selectedClient,
     showFlowPillars,
     hudTopPx,
@@ -150,6 +152,7 @@ export function MapReplayView() {
     latestRef.current = {
       mapMode,
       theme,
+      pitch25D,
       selectedClient,
       showFlowPillars,
       hudTopPx,
@@ -180,18 +183,56 @@ export function MapReplayView() {
       showFlowPillars,
     });
 
+    const prefersReducedMotion =
+      typeof window !== 'undefined' &&
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+    const startView = prefersReducedMotion ? SAN_DIEGO_VIEW : SAN_DIEGO_INTRO_GROUND_VIEW;
     const map = new MapLibreMap({
       container,
       style: initialStyle,
-      center: SAN_DIEGO_VIEW.center,
-      zoom: SAN_DIEGO_VIEW.zoom,
-      pitch: pitch25D ? SAN_DIEGO_VIEW.pitch25D : SAN_DIEGO_VIEW.pitch2D,
-      bearing: SAN_DIEGO_VIEW.bearing,
+      center: startView.center,
+      zoom: startView.zoom,
+      pitch: pitch25D ? startView.pitch25D : startView.pitch2D,
+      bearing: startView.bearing,
       attributionControl: false,
       maxTileCacheSize: 512,
       maxTileCacheZoomLevels: 12,
       fadeDuration: 240,
     });
+
+    // Gentler, smoother scroll-wheel and trackpad zoom rate (less twitchy when zooming out)
+    const scrollZoom = (map as unknown as {
+      scrollZoom?: {
+        setWheelZoomRate?: (rate: number) => void;
+        setZoomRate?: (rate: number) => void;
+      };
+    }).scrollZoom;
+    scrollZoom?.setWheelZoomRate?.(1 / 950);
+    scrollZoom?.setZoomRate?.(1 / 170);
+
+    let introCancelled = false;
+    const cancelIntro = () => {
+      introCancelled = true;
+    };
+    map.on('dragstart', cancelIntro);
+    map.on('wheel', cancelIntro);
+    map.on('touchstart', cancelIntro);
+
+    const introTimer = prefersReducedMotion
+      ? null
+      : window.setTimeout(() => {
+          if (introCancelled || mapInstanceRef.current !== map) return;
+          map.easeTo({
+            center: SAN_DIEGO_VIEW.center,
+            zoom: SAN_DIEGO_VIEW.zoom,
+            pitch: latestRef.current.pitch25D ? SAN_DIEGO_VIEW.pitch25D : SAN_DIEGO_VIEW.pitch2D,
+            bearing: SAN_DIEGO_VIEW.bearing,
+            duration: 1650,
+            easing: (t) => 1 - (1 - t) ** 3,
+          });
+        }, 120);
 
     appliedStyleKeyRef.current = initialStyleKey;
     mapInstanceRef.current = map;
@@ -293,6 +334,9 @@ export function MapReplayView() {
     resizeObserver?.observe(container);
 
     return () => {
+      if (introTimer !== null) {
+        window.clearTimeout(introTimer);
+      }
       window.removeEventListener('offline', handleBrowserOffline);
       resizeObserver?.disconnect();
       for (const marker of markersRef.current) {
@@ -631,12 +675,17 @@ export function MapReplayView() {
 
   const handleResetView = () => {
     setOpenNavId(null);
+    const prefersReducedMotion =
+      typeof window !== 'undefined' &&
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     mapInstanceRef.current?.easeTo({
       center: SAN_DIEGO_VIEW.center,
       zoom: SAN_DIEGO_VIEW.zoom,
       pitch: pitch25D ? SAN_DIEGO_VIEW.pitch25D : SAN_DIEGO_VIEW.pitch2D,
       bearing: SAN_DIEGO_VIEW.bearing,
-      duration: 500,
+      duration: prefersReducedMotion ? 0 : 1350,
+      easing: (t) => 1 - (1 - t) ** 3,
     });
   };
 

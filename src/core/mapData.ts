@@ -28,6 +28,14 @@ export const SAN_DIEGO_VIEW = {
   bearing: -10,
 };
 
+export const SAN_DIEGO_INTRO_GROUND_VIEW = {
+  center: [-117.15, 32.76] as [number, number],
+  zoom: 12.6,
+  pitch25D: 62,
+  pitch2D: 0,
+  bearing: -22,
+};
+
 export const CARTO_TILES: Record<ThemeMode, string[]> = {
   dark: [
     'https://a.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}@2x.png',
