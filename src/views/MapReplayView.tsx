@@ -202,15 +202,27 @@ export function MapReplayView() {
       fadeDuration: 240,
     });
 
-    // Gentler, smoother scroll-wheel and trackpad zoom rate (less twitchy when zooming out)
-    const scrollZoom = (map as unknown as {
-      scrollZoom?: {
-        setWheelZoomRate?: (rate: number) => void;
-        setZoomRate?: (rate: number) => void;
+    // Keep default scroll zoom; switch right-click drag-rotate to smooth linear movement at 0.45x speed
+    const dragRotate = (map as unknown as {
+      dragRotate?: {
+        enable?: (opts?: { around?: 'center'; movement?: 'linear' | 'circular' }) => void;
+        _mouseRotate?: {
+          dragMove?: (e: MouseEvent, point: unknown) => { bearingDelta?: number } | void;
+        };
       };
-    }).scrollZoom;
-    scrollZoom?.setWheelZoomRate?.(1 / 950);
-    scrollZoom?.setZoomRate?.(1 / 170);
+    }).dragRotate;
+    dragRotate?.enable?.({ around: 'center', movement: 'linear' });
+    const mouseRotate = dragRotate?._mouseRotate;
+    if (mouseRotate && typeof mouseRotate.dragMove === 'function') {
+      const origDragMove = mouseRotate.dragMove.bind(mouseRotate);
+      mouseRotate.dragMove = (e, point) => {
+        const res = origDragMove(e, point);
+        if (res && typeof res.bearingDelta === 'number') {
+          return { ...res, bearingDelta: res.bearingDelta * 0.45 };
+        }
+        return res;
+      };
+    }
 
     let introCancelled = false;
     const cancelIntro = () => {
@@ -684,7 +696,7 @@ export function MapReplayView() {
       zoom: SAN_DIEGO_VIEW.zoom,
       pitch: pitch25D ? SAN_DIEGO_VIEW.pitch25D : SAN_DIEGO_VIEW.pitch2D,
       bearing: SAN_DIEGO_VIEW.bearing,
-      duration: prefersReducedMotion ? 0 : 1350,
+      duration: prefersReducedMotion ? 0 : 1650,
       easing: (t) => 1 - (1 - t) ** 3,
     });
   };
