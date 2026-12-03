@@ -266,7 +266,9 @@ export function MapReplayView() {
           latest.showFlowPillars ? 'visible' : 'none',
         );
         if (typeof map.setFilter === 'function') {
-          map.setFilter('sensor-selected-ring', ['==', ['get', 'id'], latest.selectedSensorId ?? '']);
+          const selFilter = ['==', ['get', 'id'], latest.selectedSensorId ?? ''] as unknown as Parameters<typeof map.setFilter>[1];
+          map.setFilter('sensor-selected-node', selFilter);
+          map.setFilter('sensor-selected-shadow', selFilter);
         }
       } catch {
         // Layer may still be initializing before style completes
@@ -348,7 +350,8 @@ export function MapReplayView() {
     const setHoveredSensor = (sensorId: string) => {
       try {
         if (typeof map.setFilter === 'function') {
-          map.setFilter('sensor-hover-ring', ['==', ['get', 'id'], sensorId]);
+          const nextId = sensorId && sensorId === latestRef.current.selectedSensorId ? '' : sensorId;
+          map.setFilter('sensor-hover-node', ['==', ['get', 'id'], nextId]);
         }
       } catch {
         // Ignore before style is ready
@@ -453,18 +456,82 @@ export function MapReplayView() {
     };
   }, [mapMode, theme, cartoStyle]);
 
-  // Highlight currently inspected sensor node without reloading map style
+  // Bounce + lightly scale the selected sensor node (modern tactile pin feel, no halo ring)
   useEffect(() => {
     const map = mapInstanceRef.current;
     if (!map || typeof map.setFilter !== 'function') return;
+
+    const filterId = selectedSensorId ?? '';
     try {
-      map.setFilter('sensor-selected-ring', ['==', ['get', 'id'], selectedSensorId ?? '']);
+      map.setFilter('sensor-selected-node', ['==', ['get', 'id'], filterId]);
+      map.setFilter('sensor-selected-shadow', ['==', ['get', 'id'], filterId]);
+      if (filterId) {
+        map.setFilter('sensor-hover-node', ['==', ['get', 'id'], '']);
+      }
     } catch {
       // Layer may still be loading during style swap; style.load re-syncs it
+      return;
     }
+
+    if (!selectedSensorId || typeof map.setPaintProperty !== 'function') return;
+
+    const prefersReducedMotion =
+      typeof window !== 'undefined' &&
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+    const applyBouncePose = (liftPx: number, scaleMult: number) => {
+      try {
+        map.setPaintProperty('sensor-selected-node', 'circle-translate', [0, -liftPx]);
+        map.setPaintProperty('sensor-selected-node', 'circle-radius', [
+          'interpolate',
+          ['linear'],
+          ['zoom'],
+          8,
+          3.9 * scaleMult,
+          12,
+          6.8 * scaleMult,
+          15,
+          10.6 * scaleMult,
+          17.5,
+          14.0 * scaleMult,
+        ]);
+      } catch {
+        // Ignore if map unmounts or style swaps mid-animation
+      }
+    };
+
+    if (prefersReducedMotion || typeof requestAnimationFrame !== 'function') {
+      applyBouncePose(4, 1.42);
+      return;
+    }
+
+    let rafId = 0;
+    const durationMs = 360;
+    const startMs = performance.now();
+
+    const step = (now: number) => {
+      const t = Math.min(1, (now - startMs) / durationMs);
+      // Crisp damped spring hop: launches up to ~11px & 1.56x then settles cleanly at 4px & 1.42x
+      const hop = Math.sin(t * Math.PI) * Math.exp(-t * 2.1);
+      const settle = 1 - (1 - t) ** 3;
+      const liftPx = 4 * settle + 8.5 * hop;
+      const scaleMult = 1 + 0.42 * settle + 0.18 * hop;
+      applyBouncePose(liftPx, scaleMult);
+      if (t < 1) {
+        rafId = requestAnimationFrame(step);
+      }
+    };
+
+    rafId = requestAnimationFrame(step);
+    return () => {
+      if (rafId) cancelAnimationFrame(rafId);
+    };
   }, [selectedSensorId, mapMode, theme, cartoStyle]);
 
   // Sync style switches (Online/Offline x Dark/Light) OR fast GeoJSON data updates
+  // IMPORTANT: Never gate setData() on map.isStyleLoaded() — in MapLibre, isStyleLoaded() returns
+  // false whenever any raster tile is in flight, which previously dropped unfocus/clear updates!
   useEffect(() => {
     const map = mapInstanceRef.current;
     if (!map) return;
@@ -488,22 +555,38 @@ export function MapReplayView() {
       return;
     }
 
-    if (!map.isStyleLoaded()) return;
-    (map.getSource('sensor-points') as GeoJSONSource | undefined)?.setData(sensorPointsGeoJson);
-    (map.getSource('corridor-lines') as GeoJSONSource | undefined)?.setData(
-      corridorPolylinesGeoJson,
-    );
-    (map.getSource('corridor-pillars') as GeoJSONSource | undefined)?.setData(
-      corridorPillarsGeoJson,
-    );
-    try {
-      map.setLayoutProperty(
-        'corridor-pillars-extrusion',
-        'visibility',
-        showFlowPillars ? 'visible' : 'none',
-      );
-    } catch {
-      // Layer not registered yet while style swaps
+    const pushGeoJsonData = () => {
+      const latest = latestRef.current;
+      const sensorSrc = map.getSource('sensor-points') as GeoJSONSource | undefined;
+      const lineSrc = map.getSource('corridor-lines') as GeoJSONSource | undefined;
+      const pillarSrc = map.getSource('corridor-pillars') as GeoJSONSource | undefined;
+      if (!sensorSrc || !lineSrc || !pillarSrc) return false;
+
+      sensorSrc.setData(latest.sensorsGeoJson);
+      lineSrc.setData(latest.corridorsGeoJson);
+      pillarSrc.setData(latest.pillarsGeoJson);
+      try {
+        map.setLayoutProperty(
+          'corridor-pillars-extrusion',
+          'visibility',
+          latest.showFlowPillars ? 'visible' : 'none',
+        );
+      } catch {
+        // Layer not registered yet while style swaps
+      }
+      return true;
+    };
+
+    if (!pushGeoJsonData()) {
+      const retryOnStyle = () => {
+        if (pushGeoJsonData()) {
+          map.off('styledata', retryOnStyle);
+        }
+      };
+      map.on('styledata', retryOnStyle);
+      return () => {
+        map.off('styledata', retryOnStyle);
+      };
     }
   }, [
     mapMode,

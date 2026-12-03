@@ -13,11 +13,15 @@ import { useBenchStore } from '@/store/useBenchStore';
 const mapSpyState = vi.hoisted(() => ({
   constructorCalls: 0,
   removeCalls: 0,
+  styleLoaded: true,
   setStyleCalls: [] as unknown[],
   easeToCalls: [] as unknown[],
   flyToCalls: [] as Array<{ center?: [number, number]; zoom?: number; duration?: number }>,
   fitBoundsCalls: [] as Array<{ bounds: [[number, number], [number, number]]; opts: unknown }>,
   addControlCalls: [] as Array<{ control: unknown; position?: unknown }>,
+  setDataBySource: new Map<string, unknown[]>(),
+  setFilterCalls: [] as Array<{ layerId: string; filter: unknown }>,
+  clickHandlers: [] as Array<(evt: unknown) => void>,
   instances: [] as Array<{ remove: ReturnType<typeof vi.fn> }>,
 }));
 
@@ -27,7 +31,15 @@ vi.mock('maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url', () => ({
 
 vi.mock('maplibre-gl', () => {
   class MockGeoJSONSource {
-    setData = vi.fn();
+    private id: string;
+    constructor(id: string) {
+      this.id = id;
+    }
+    setData = vi.fn((data: unknown) => {
+      const list = mapSpyState.setDataBySource.get(this.id) ?? [];
+      list.push(data);
+      mapSpyState.setDataBySource.set(this.id, list);
+    });
   }
   class MockMarker {
     setLngLat() {
@@ -51,6 +63,9 @@ vi.mock('maplibre-gl', () => {
         const list = this.handlers.get(event) ?? [];
         list.push(fn);
         this.handlers.set(event, list);
+        if (event === 'click' && typeof layerOrCb === 'function') {
+          mapSpyState.clickHandlers.push(fn as (evt: unknown) => void);
+        }
       }
       return this;
     }
@@ -64,17 +79,22 @@ vi.mock('maplibre-gl', () => {
       return this;
     }
     isStyleLoaded() {
-      return true;
+      return mapSpyState.styleLoaded;
     }
     getCanvas() {
       return { style: { cursor: '' } };
     }
     getSource(id: string) {
       if (!this.sources.has(id)) {
-        this.sources.set(id, new MockGeoJSONSource());
+        this.sources.set(id, new MockGeoJSONSource(id));
       }
       return this.sources.get(id);
     }
+    queryRenderedFeatures = vi.fn(() => []);
+    setFilter = vi.fn((layerId: string, filter: unknown) => {
+      mapSpyState.setFilterCalls.push({ layerId, filter });
+    });
+    setPaintProperty = vi.fn();
     setLayoutProperty = vi.fn();
     setStyle = vi.fn((style: unknown) => {
       mapSpyState.setStyleCalls.push(style);
@@ -431,5 +451,65 @@ describe('Seam 3: MapReplayView, Legend, SensorInspector, Partitions & Persisten
 
     expect(mapSpyState.constructorCalls).toBe(1);
     expect(mapSpyState.removeCalls).toBe(0);
+  });
+
+  it('re-illuminates all 22 clients without softlock when clicking empty map space while tiles are still loading (isStyleLoaded=false)', async () => {
+    mapSpyState.styleLoaded = true;
+    mapSpyState.setDataBySource.clear();
+    mapSpyState.setFilterCalls = [];
+    mapSpyState.clickHandlers = [];
+
+    mountedRoot = createRoot(container);
+    await act(async () => {
+      mountedRoot?.render(
+        createElement(
+          MotionConfig,
+          { reducedMotion: 'user' },
+          createElement(TooltipProvider, null, createElement(MapReplayView)),
+        ),
+      );
+    });
+
+    // Isolate Client I5-S and inspect a sensor inside it (dims the other 21 clients)
+    await act(async () => {
+      useBenchStore.getState().selectClient('I5-S');
+      useBenchStore.getState().selectSensor('1117871');
+    });
+
+    // Confirm selected node bounce filter was applied (no halo ring)
+    expect(
+      mapSpyState.setFilterCalls.some(
+        (c) => c.layerId === 'sensor-selected-node' && JSON.stringify(c.filter).includes('1117871'),
+      ),
+    ).toBe(true);
+
+    // Simulate MapLibre tile in flight at deep zoom -> isStyleLoaded() returns false
+    mapSpyState.styleLoaded = false;
+
+    const clickHandler = mapSpyState.clickHandlers[mapSpyState.clickHandlers.length - 1];
+    expect(clickHandler).toBeDefined();
+
+    // Click empty space on the map -> clears client + sensor AND must push undimmed GeoJSON
+    await act(async () => {
+      clickHandler({ point: { x: 200, y: 200 } });
+    });
+
+    expect(useBenchStore.getState().selectedClient).toBeNull();
+    expect(useBenchStore.getState().selectedSensorId).toBeNull();
+
+    const sensorUpdates = mapSpyState.setDataBySource.get('sensor-points') ?? [];
+    const lineUpdates = mapSpyState.setDataBySource.get('corridor-lines') ?? [];
+    expect(sensorUpdates.length).toBeGreaterThan(0);
+    expect(lineUpdates.length).toBeGreaterThan(0);
+
+    const latestSensors = sensorUpdates[sensorUpdates.length - 1] as {
+      features: Array<{ properties: { isDimmed: boolean } }>;
+    };
+    const latestLines = lineUpdates[lineUpdates.length - 1] as {
+      features: Array<{ properties: { isDimmed: boolean } }>;
+    };
+    expect(latestSensors.features.every((f) => f.properties.isDimmed === false)).toBe(true);
+    expect(latestLines.features.every((f) => f.properties.isDimmed === false)).toBe(true);
+    mapSpyState.styleLoaded = true;
   });
 });
