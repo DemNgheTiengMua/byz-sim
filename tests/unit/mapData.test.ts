@@ -11,6 +11,7 @@ import {
   getCartoRasterTiles,
   getClientSummary,
   getOfflineBasemapGeoJson,
+  getSanDiegoOverviewTileUrls,
 } from '@/core/mapData';
 import type { CorridorStat, LocalGainLog, SensorsGeoJSON } from '@/core/types';
 
@@ -153,7 +154,14 @@ describe('Map Data Transforms (TDD Seam 1)', () => {
       expect('sprite' in onlineStyle).toBe(false);
       const onlineSerialized = JSON.stringify(onlineStyle);
       expect(onlineSerialized).toContain(theme === 'dark' ? 'dark_all' : 'light_all');
+      const rasterLayer = onlineStyle.layers.find((l) => l.id === 'basemap-raster-layer');
+      expect((rasterLayer as { paint?: Record<string, unknown> } | undefined)?.paint?.['raster-fade-duration']).toBe(240);
     }
+
+    const overviewUrls = getSanDiegoOverviewTileUrls('dark', 'auto');
+    expect(overviewUrls.length).toBeGreaterThanOrEqual(20);
+    expect(new Set(overviewUrls).size).toBe(overviewUrls.length);
+    expect(overviewUrls.every((u) => u.includes('dark_all') && !u.includes('{z}'))).toBe(true);
 
     const keyedVoyager = getCartoRasterTiles('light', 'voyager', 'demo_key_123');
     expect(keyedVoyager[0]).toBe(

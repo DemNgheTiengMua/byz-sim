@@ -42,6 +42,7 @@ import {
   buildSensorPointsGeoJson,
   getClientSummary,
   getOfflineBasemapGeoJson,
+  getSanDiegoOverviewTileUrls,
   SAN_DIEGO_VIEW,
 } from '@/core/mapData';
 import { cn } from '@/lib/utils';
@@ -187,6 +188,9 @@ export function MapReplayView() {
       pitch: pitch25D ? SAN_DIEGO_VIEW.pitch25D : SAN_DIEGO_VIEW.pitch2D,
       bearing: SAN_DIEGO_VIEW.bearing,
       attributionControl: false,
+      maxTileCacheSize: 512,
+      maxTileCacheZoomLevels: 12,
+      fadeDuration: 240,
     });
 
     appliedStyleKeyRef.current = initialStyleKey;
@@ -301,6 +305,41 @@ export function MapReplayView() {
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- persistent map init once
   }, []);
+
+  // Pre-warm San Diego overview tiles (z=8..11) in browser HTTP cache strictly in Online mode
+  useEffect(() => {
+    if (mapMode !== 'online' || typeof window === 'undefined' || typeof fetch !== 'function') {
+      return;
+    }
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      return;
+    }
+
+    const controller = new AbortController();
+    const urls = getSanDiegoOverviewTileUrls(theme, cartoStyle);
+    const timer = window.setTimeout(() => {
+      const BATCH_SIZE = 6;
+      const runBatch = (offset: number) => {
+        if (controller.signal.aborted || offset >= urls.length) return;
+        const slice = urls.slice(offset, offset + BATCH_SIZE);
+        void Promise.allSettled(
+          slice.map((url) =>
+            fetch(url, { mode: 'cors', cache: 'force-cache', signal: controller.signal }),
+          ),
+        ).then(() => {
+          if (!controller.signal.aborted && offset + BATCH_SIZE < urls.length) {
+            window.setTimeout(() => runBatch(offset + BATCH_SIZE), 80);
+          }
+        });
+      };
+      runBatch(0);
+    }, 250);
+
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
+  }, [mapMode, theme, cartoStyle]);
 
   // Sync style switches (Online/Offline x Dark/Light) OR fast GeoJSON data updates
   useEffect(() => {

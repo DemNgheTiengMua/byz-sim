@@ -71,6 +71,62 @@ export function getCartoRasterTiles(
   return CARTO_TILES[theme];
 }
 
+const SAN_DIEGO_PREWARM_BOUNDS = {
+  minLng: -117.42,
+  maxLng: -116.85,
+  minLat: 32.52,
+  maxLat: 33.24,
+} as const;
+
+function lngLatToTileXY(lng: number, lat: number, zoom: number): [number, number] {
+  const n = 2 ** zoom;
+  const x = Math.floor(((lng + 180) / 360) * n);
+  const latRad = (lat * Math.PI) / 180;
+  const y = Math.floor(
+    ((1 - Math.log(Math.tan(latRad) + 1 / Math.cos(latRad)) / Math.PI) / 2) * n,
+  );
+  return [x, y];
+}
+
+/** Returns overview Carto raster tile URLs covering San Diego (z=8..11) for online HTTP cache pre-warming. */
+export function getSanDiegoOverviewTileUrls(
+  theme: ThemeMode,
+  cartoStyle: CartoBasemapStyle = 'auto',
+  apiKey?: string,
+  zooms: readonly number[] = [8, 9, 10, 11],
+): string[] {
+  const templates = getCartoRasterTiles(theme, cartoStyle, apiKey);
+  if (templates.length === 0) return [];
+  const urls: string[] = [];
+  let idx = 0;
+
+  for (const z of zooms) {
+    const [minX, minY] = lngLatToTileXY(
+      SAN_DIEGO_PREWARM_BOUNDS.minLng,
+      SAN_DIEGO_PREWARM_BOUNDS.maxLat,
+      z,
+    );
+    const [maxX, maxY] = lngLatToTileXY(
+      SAN_DIEGO_PREWARM_BOUNDS.maxLng,
+      SAN_DIEGO_PREWARM_BOUNDS.minLat,
+      z,
+    );
+    for (let x = minX; x <= maxX; x++) {
+      for (let y = minY; y <= maxY; y++) {
+        const template = templates[idx % templates.length];
+        idx += 1;
+        urls.push(
+          template
+            .replace('{z}', String(z))
+            .replace('{x}', String(x))
+            .replace('{y}', String(y)),
+        );
+      }
+    }
+  }
+  return urls;
+}
+
 export interface MapClientSummary {
   client: string;
   color: string;
@@ -654,6 +710,8 @@ export function buildMapStyleSpec({
       type: 'raster',
       tiles: getCartoRasterTiles(theme, cartoStyle, cartoApiKey),
       tileSize: 256,
+      minzoom: 0,
+      maxzoom: 19,
       attribution: '© CARTO © OpenStreetMap contributors',
     };
     layers.push({
@@ -661,7 +719,8 @@ export function buildMapStyleSpec({
       type: 'raster',
       source: 'basemap-raster',
       paint: {
-        'raster-opacity': isDark ? 0.92 : 0.96,
+        'raster-opacity': isDark ? 0.94 : 0.98,
+        'raster-fade-duration': 240,
       },
     });
   }

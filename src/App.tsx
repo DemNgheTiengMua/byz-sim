@@ -9,7 +9,7 @@ import { GlossaryHint } from "@/components/layout/GlossaryHint";
 import { RightDrawer } from "@/components/layout/RightDrawer";
 import { TopNav } from "@/components/layout/TopNav";
 import GravityStars from "@/components/smoothui/gravity-stars";
-import { ZoomWashTransition } from "@/components/smoothui/zoom-wash-transition";
+import { SharedAxisTransition } from "@/components/smoothui/shared-axis-transition";
 import { Badge } from "@/components/ui/badge";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import type { ViewId } from "@/core/types";
@@ -144,7 +144,6 @@ function ViewCanvasPlaceholder({ viewId }: { viewId: ViewId }) {
 
 export default function App() {
   const activeView = useBenchStore((s) => s.activeView);
-  const drawerOpen = useBenchStore((s) => s.drawerOpen);
   const theme = useBenchStore((s) => s.theme);
   const hasEnteredWorkbench = useBenchStore((s) => s.hasEnteredWorkbench);
   const isCoreReady = useBenchStore((s) => s.isCoreReady);
@@ -208,11 +207,7 @@ export default function App() {
           count={320}
           glow={4.5}
           gravity={0.65}
-          paused={
-            showWorkbench
-              ? drawerOpen || activeView === "fault-lab" || activeView === "map-replay"
-              : false
-          }
+          paused={showWorkbench ? activeView === "map-replay" : false}
           speed={0.55}
           starSize={1.35}
           tint={theme === "dark" ? 0.45 : 0.12}
@@ -224,8 +219,9 @@ export default function App() {
             className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_top,_rgba(219,39,119,0.05),_transparent_55%)] dark:bg-[radial-gradient(ellipse_at_top,_rgba(255,79,167,0.10),_transparent_58%)]"
           />
 
-          <ZoomWashTransition
+          <SharedAxisTransition
             activeKey={showWorkbench ? "workbench" : "onboarding"}
+            className="h-full w-full"
           >
             {showWorkbench ? (
               <>
@@ -276,7 +272,7 @@ export default function App() {
             ) : (
               <OnboardingGateView />
             )}
-          </ZoomWashTransition>
+          </SharedAxisTransition>
         </GravityStars>
       </TooltipProvider>
     </MotionConfig>
