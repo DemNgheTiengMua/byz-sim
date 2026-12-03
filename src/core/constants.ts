@@ -342,6 +342,26 @@ export const PROJECT_AUDIT_DEFECTS: AuditDefectEntry[] = [
 ];
 
 export const GLOSSARY_HINTS: Record<string, { title: string; definition: string }> = {
+  Sensor: {
+    title: 'Sensor',
+    definition:
+      'A single California PeMS Caltrans District 11 traffic loop detector (716 in San Diego County) measuring vehicle flow along a freeway Corridor.',
+  },
+  Corridor: {
+    title: 'Corridor',
+    definition:
+      'A directional freeway stretch (fwy, such as I5-N or I8-E; 26 total in the benchmark) grouping co-located Sensors before Partition merging.',
+  },
+  Client: {
+    title: 'Client',
+    definition:
+      'A federated learning participant formed by grouping Sensors under a Partition (22 non-IID freeway Clients in the default P-A layout, 1 to 95 Sensors each).',
+  },
+  Partition: {
+    title: 'Partition',
+    definition:
+      'The scheme mapping 716 physical Sensors into discrete Clients: P-A follows natural freeway Corridors (22 Clients), whereas P-B and P-C vary spatial group counts (k = 8, 16, 32).',
+  },
   'Byzantine Ceiling': {
     title: 'Byzantine Ceiling',
     definition:

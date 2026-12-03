@@ -17,16 +17,17 @@ import type {
   DatasetKey,
   FaultId,
   GateFinding,
+  MapMode,
   PendingSlotMistake,
   ProseAuditResult,
   SchemaValidationError,
+  ThemeMode,
   UploadTargetSlot,
   ViewId,
   ViewReadiness,
 } from '@/core/types';
 
-export type ThemeMode = 'dark' | 'light';
-export type MapMode = 'online' | 'offline';
+export type { MapMode, ThemeMode };
 export type RightDrawerTab = 'data' | 'export' | 'settings';
 
 export interface BenchAppState {
@@ -58,6 +59,11 @@ export interface BenchAppState {
   theme: ThemeMode;
   mapMode: MapMode;
   pitch25D: boolean;
+  selectedSensorId: string | null;
+  selectedClient: string | null;
+  selectedCorridor: string | null;
+  showFlowPillars: boolean;
+  mapAutoOfflineReason: string | null;
 
   // Actions
   ingestFiles: (files: File[]) => Promise<void>;
@@ -80,6 +86,10 @@ export interface BenchAppState {
   setTheme: (theme: ThemeMode) => void;
   setMapMode: (mode: MapMode) => void;
   setPitch25D: (pitch25D: boolean) => void;
+  selectSensor: (sensorId: string | null, client?: string | null, corridor?: string | null) => void;
+  selectClient: (client: string | null) => void;
+  setShowFlowPillars: (show: boolean) => void;
+  triggerAutoOfflineFallback: (reason: string) => void;
 }
 
 function buildAuditDerived(
@@ -211,6 +221,11 @@ export const useBenchStore = create<BenchAppState>()((set, get) => {
   theme: 'dark',
   mapMode: 'online',
   pitch25D: true,
+  selectedSensorId: null,
+  selectedClient: null,
+  selectedCorridor: null,
+  showFlowPillars: true,
+  mapAutoOfflineReason: null,
 
   ingestFiles: async (files: File[]) => {
     await runIngestion(files);
@@ -222,7 +237,7 @@ export const useBenchStore = create<BenchAppState>()((set, get) => {
 
   enterWorkbench: () => {
     if (!get().isCoreReady) return;
-    set({ hasEnteredWorkbench: true, activeView: 'fault-lab', drawerOpen: false });
+    set({ hasEnteredWorkbench: true, activeView: 'map-replay', drawerOpen: false });
   },
 
   acceptSuggestedSlot: async () => {
@@ -255,6 +270,9 @@ export const useBenchStore = create<BenchAppState>()((set, get) => {
       readiness: computeViewReadiness(nextStore),
       isCoreReady,
       ...(isCoreReady ? {} : { hasEnteredWorkbench: false, drawerOpen: false }),
+      ...(key === 'sensors_geojson'
+        ? { selectedSensorId: null, selectedClient: null, selectedCorridor: null }
+        : {}),
       lastReplacedKeys: get().lastReplacedKeys.filter((k) => k !== key),
       ...buildAuditDerived(nextStore, stillValidFault, schemaErrors, proseInput),
     });
@@ -299,6 +317,10 @@ export const useBenchStore = create<BenchAppState>()((set, get) => {
       uploadResetKey: get().uploadResetKey + 1,
       drawerOpen: false,
       drawerTab: 'data',
+      selectedSensorId: null,
+      selectedClient: null,
+      selectedCorridor: null,
+      mapAutoOfflineReason: null,
     });
   },
 
@@ -359,7 +381,35 @@ export const useBenchStore = create<BenchAppState>()((set, get) => {
     set({ drawerWidthPx: Math.max(420, Math.round(drawerWidthPx)) });
   },
   setTheme: (theme) => set({ theme }),
-  setMapMode: (mapMode) => set({ mapMode }),
+  setMapMode: (mapMode) => set({ mapMode, mapAutoOfflineReason: null }),
   setPitch25D: (pitch25D) => set({ pitch25D }),
+  selectSensor: (selectedSensorId, client, corridor) =>
+    set((state) => ({
+      selectedSensorId,
+      selectedClient:
+        selectedSensorId === null
+          ? state.selectedClient
+          : client !== undefined
+            ? client
+            : state.selectedClient,
+      selectedCorridor:
+        selectedSensorId === null
+          ? state.selectedCorridor
+          : corridor !== undefined
+            ? corridor
+            : state.selectedCorridor,
+    })),
+  selectClient: (selectedClient) =>
+    set((state) => ({
+      selectedClient,
+      selectedCorridor: selectedClient ?? null,
+      selectedSensorId:
+        selectedClient !== null && state.selectedClient !== selectedClient
+          ? null
+          : state.selectedSensorId,
+    })),
+  setShowFlowPillars: (showFlowPillars) => set({ showFlowPillars }),
+  triggerAutoOfflineFallback: (reason) =>
+    set({ mapMode: 'offline', mapAutoOfflineReason: reason }),
   };
 });

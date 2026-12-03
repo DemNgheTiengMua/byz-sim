@@ -32,6 +32,9 @@ dist-ssr
 .cursor/
 .windsurf/
 .playwright-mcp/
+graphify-out/
+.graphify_*
+GRAPH_REPORT.md
 AGENTS.md
 DESIGN.md
 PRODUCT.md

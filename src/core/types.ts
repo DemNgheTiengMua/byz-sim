@@ -371,3 +371,6 @@ export interface ProseAuditResult {
   untraceableCount: number;
   finding: GateFinding;
 }
+
+export type ThemeMode = 'dark' | 'light';
+export type MapMode = 'online' | 'offline';

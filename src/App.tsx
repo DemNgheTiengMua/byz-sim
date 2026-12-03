@@ -15,6 +15,7 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import type { ViewId } from "@/core/types";
 import { useBenchStore } from "@/store/useBenchStore";
 import { FaultLabView } from "@/views/FaultLabView";
+import { MapReplayView } from "@/views/MapReplayView";
 import { OnboardingGateView } from "@/views/OnboardingGateView";
 
 const VIEW_DESCRIPTIONS: Record<ViewId, string> = {
@@ -73,28 +74,6 @@ function ViewCanvasPlaceholder({ viewId }: { viewId: ViewId }) {
         </div>
 
         <div className="mt-5 grid grid-cols-1 gap-4 sm:grid-cols-2">
-          {viewId === "map-replay" && cleanStore.sensors_geojson && (
-            <div className="rounded-xl border border-border/70 bg-background/60 p-4">
-              <div className="flex items-center justify-between text-xs text-muted-foreground">
-                <span>San Diego Sensors</span>
-                <GlossaryHint term="Byzantine Ceiling" />
-              </div>
-              <p className="mt-1.5 font-mono text-2xl font-semibold text-foreground tabular-nums">
-                {cleanStore.sensors_geojson.features.length} Sensors
-              </p>
-              <p className="mt-1 text-xs text-muted-foreground">
-                {
-                  new Set(
-                    cleanStore.sensors_geojson.features.map(
-                      (f) => f.properties.client,
-                    ),
-                  ).size
-                }{" "}
-                Clients loaded
-              </p>
-            </div>
-          )}
-
           {cleanStore.tier1 && (
             <div className="rounded-xl border border-border/70 bg-background/60 p-4">
               <div className="flex items-center justify-between text-xs text-muted-foreground">
@@ -169,6 +148,7 @@ export default function App() {
   const theme = useBenchStore((s) => s.theme);
   const hasEnteredWorkbench = useBenchStore((s) => s.hasEnteredWorkbench);
   const isCoreReady = useBenchStore((s) => s.isCoreReady);
+  const hasSensorsGeoJson = useBenchStore((s) => s.cleanStore.sensors_geojson !== null);
   const showWorkbench = hasEnteredWorkbench && isCoreReady;
 
   useEffect(() => {
@@ -228,7 +208,11 @@ export default function App() {
           count={320}
           glow={4.5}
           gravity={0.65}
-          paused={showWorkbench ? drawerOpen || activeView === "fault-lab" : false}
+          paused={
+            showWorkbench
+              ? drawerOpen || activeView === "fault-lab" || activeView === "map-replay"
+              : false
+          }
           speed={0.55}
           starSize={1.35}
           tint={theme === "dark" ? 0.45 : 0.12}
@@ -249,20 +233,41 @@ export default function App() {
                 <FaultBanner />
 
                 <main className="relative h-full w-full">
-                  <ViewErrorBoundary
-                    key={activeView}
-                    onClearMemory={() => useBenchStore.getState().clearAllData()}
-                  >
-                    <motion.div
-                      key={activeView}
-                      animate={{ opacity: 1, y: 0 }}
-                      className="h-full w-full"
-                      initial={{ opacity: 0, y: 6 }}
-                      transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
+                  {hasSensorsGeoJson && (
+                    <div
+                      aria-hidden={activeView !== "map-replay"}
+                      className={
+                        activeView === "map-replay"
+                          ? "pointer-events-auto visible absolute inset-0 z-10 opacity-100 transition-opacity duration-150"
+                          : "pointer-events-none invisible absolute inset-0 z-0 opacity-0"
+                      }
                     >
-                      <ViewCanvasPlaceholder viewId={activeView} />
-                    </motion.div>
-                  </ViewErrorBoundary>
+                      <ViewErrorBoundary
+                        onClearMemory={() => useBenchStore.getState().clearAllData()}
+                      >
+                        <MapReplayView />
+                      </ViewErrorBoundary>
+                    </div>
+                  )}
+
+                  {(activeView !== "map-replay" || !hasSensorsGeoJson) && (
+                    <div className="relative z-20 h-full w-full">
+                      <ViewErrorBoundary
+                        key={activeView}
+                        onClearMemory={() => useBenchStore.getState().clearAllData()}
+                      >
+                        <motion.div
+                          key={activeView}
+                          animate={{ opacity: 1, y: 0 }}
+                          className="h-full w-full"
+                          initial={{ opacity: 0, y: 6 }}
+                          transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
+                        >
+                          <ViewCanvasPlaceholder viewId={activeView} />
+                        </motion.div>
+                      </ViewErrorBoundary>
+                    </div>
+                  )}
                 </main>
 
                 <DrawerDockHandle />

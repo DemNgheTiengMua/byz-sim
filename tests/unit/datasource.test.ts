@@ -456,7 +456,7 @@ describe('Core Datasource Facade Seam', () => {
     useBenchStore.getState().setDrawerOpen(true);
     useBenchStore.getState().enterWorkbench();
     expect(useBenchStore.getState().hasEnteredWorkbench).toBe(true);
-    expect(useBenchStore.getState().activeView).toBe('fault-lab');
+    expect(useBenchStore.getState().activeView).toBe('map-replay');
     expect(useBenchStore.getState().drawerOpen).toBe(false);
 
     // Invalid Replace preserves existing valid dataset & keeps isCoreReady and hasEnteredWorkbench true
