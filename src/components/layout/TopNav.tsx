@@ -124,13 +124,13 @@ export function TopNav() {
   return (
     <header
       data-map-clearance="header"
-      className="pointer-events-none fixed inset-x-0 top-0 z-50 flex max-w-full flex-wrap items-center justify-between gap-2 bg-gradient-to-b from-background/90 via-background/55 to-transparent px-3.5 pb-4 pt-3 sm:px-5 sm:pt-3.5 xl:grid xl:grid-cols-[1fr_auto_1fr]"
+      className="pointer-events-none fixed inset-x-0 top-0 z-50 flex max-w-full flex-wrap items-center justify-between gap-2 bg-gradient-to-b from-background/90 via-background/55 to-transparent px-3.5 pb-4 pt-3 sm:px-5 sm:pt-3.5 lg:grid lg:grid-cols-[1fr_auto_1fr]"
     >
       {/* Brand mark + tactile morphing Online/Offline toggle */}
-      <div className="pointer-events-auto flex shrink-0 items-center gap-1.5 rounded-full border border-border/80 bg-card/90 p-1.5 shadow-sm backdrop-blur-md transition-colors hover:border-brand/50 xl:justify-self-start">
+      <div className="pointer-events-auto flex shrink-0 items-center gap-1.5 rounded-full border border-border/80 bg-card/90 p-1.5 shadow-sm backdrop-blur-md transition-colors hover:border-brand/50 lg:justify-self-start">
         <button
           aria-label={`ByzBench home (${readyCount}/${readiness.length} modules ready)`}
-          className="group hidden cursor-pointer items-center gap-2 rounded-full py-1 pl-2.5 pr-1.5 transition-colors hover:bg-brand/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring lg:inline-flex"
+          className="group hidden h-10 cursor-pointer items-center gap-2 rounded-full pl-3 pr-2 text-sm transition-colors hover:bg-brand/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring lg:inline-flex"
           onClick={() => setActiveView('map-replay')}
           title={
             readyCount === readiness.length
@@ -156,7 +156,7 @@ export function TopNav() {
           aria-label={isOnline ? 'Switch to Offline map mode' : 'Switch to Online map mode'}
           aria-pressed={!isOnline}
           className={cn(
-            'relative inline-flex h-9 min-w-[104px] cursor-pointer items-center justify-center gap-1.5 overflow-hidden border px-3 text-xs font-medium transition-colors duration-150',
+            'relative inline-flex h-10 min-w-[116px] cursor-pointer items-center justify-center gap-1.5 overflow-hidden border px-3.5 text-sm font-medium transition-colors duration-150',
             'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
             isOnline
               ? 'border-border/70 bg-background/70 text-foreground hover:border-brand/60 hover:bg-brand/14'
@@ -198,14 +198,14 @@ export function TopNav() {
               <WifiOff className="h-4 w-4" />
             )}
           </motion.span>
-          <span className="font-mono text-xs font-medium tracking-tight">
+          <span className="font-mono text-sm font-medium tracking-tight">
             {modeHovered ? (isOnline ? 'Go Offline' : 'Go Online') : isOnline ? 'Online' : 'Offline'}
           </span>
         </motion.button>
       </div>
 
       {/* Center FloatingNavbar (constrained inside viewport with horizontal scroll on narrow mobile) */}
-      <div className="pointer-events-auto order-3 flex w-full min-w-0 max-w-full justify-start overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden md:order-none md:w-auto md:justify-center xl:justify-self-center">
+      <div className="pointer-events-auto order-3 flex w-full min-w-0 max-w-full justify-start overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden lg:order-none lg:w-auto lg:justify-center lg:justify-self-center">
         <FloatingNavbar
           activeId={activeView}
           className="relative top-0 max-w-full overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden border-border/80 bg-card/95 shadow-sm transition-colors hover:border-brand/45"
@@ -215,7 +215,7 @@ export function TopNav() {
         />
       </div>
 
-      <div aria-hidden="true" className="hidden xl:block" />
+      <div aria-hidden="true" className="hidden lg:block lg:min-w-[140px] xl:min-w-[260px]" />
     </header>
   );
 }

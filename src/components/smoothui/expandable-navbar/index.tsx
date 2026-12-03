@@ -16,12 +16,15 @@ import {
 } from "react";
 
 export type ExpandableNavbarItem = {
+  icon?: ReactNode;
   id: string;
   label: string;
   panel: ReactNode;
 };
 
 export type ExpandableNavbarProps = {
+  actions?: ReactNode;
+  ariaLabel?: string;
   className?: string;
   closeDelay?: number;
   items: ExpandableNavbarItem[];
@@ -40,12 +43,14 @@ const PANEL_TRANSITION = {
 };
 
 export default function ExpandableNavbar({
+  actions,
+  ariaLabel = "Expandable navigation",
   items,
   openId: controlledOpenId,
   onOpenChange,
   openOnHover = true,
   closeDelay = DEFAULT_CLOSE_DELAY,
-  width = 640,
+  width = "min(420px, calc(100vw - 24px))",
   className,
 }: ExpandableNavbarProps) {
   const shouldReduceMotion = useReducedMotion();
@@ -55,6 +60,7 @@ export default function ExpandableNavbar({
   const visiblePanelRef = useRef<HTMLDivElement>(null);
   const closeTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const previousIndexRef = useRef(-1);
+  const openedByHoverRef = useRef<{ at: number; id: string } | null>(null);
 
   const [internalOpenId, setInternalOpenId] = useState<string | null>(null);
   const [height, setHeight] = useState<number | "auto">(0);
@@ -89,13 +95,20 @@ export default function ExpandableNavbar({
     if (!measureNode) {
       return;
     }
-    const nextHeight = activeItem ? measureNode.scrollHeight : 0;
+    const measured = measureNode.scrollHeight;
+    const nextHeight: number | "auto" = activeItem
+      ? measured > 0
+        ? measured
+        : "auto"
+      : 0;
 
     setHeight((previousHeight) => {
       if (previousHeight === "auto" && visiblePanelRef.current) {
         const snapshot = visiblePanelRef.current.getBoundingClientRect();
-        requestAnimationFrame(() => setHeight(nextHeight));
-        return snapshot.height;
+        if (snapshot.height > 0 && typeof nextHeight === "number") {
+          requestAnimationFrame(() => setHeight(nextHeight));
+          return snapshot.height;
+        }
       }
       return nextHeight;
     });
@@ -122,24 +135,39 @@ export default function ExpandableNavbar({
       return;
     }
     clearCloseTimeout();
-    setOpenId(id);
+    if (openId !== id) {
+      openedByHoverRef.current = { at: Date.now(), id };
+      setOpenId(id);
+    }
   };
 
   const handlePanelLeave = () => {
     if (!openOnHover) {
       return;
     }
+    openedByHoverRef.current = null;
     scheduleClose();
   };
 
   const handleItemClick = (id: string) => {
     clearCloseTimeout();
+    const recentHover = openedByHoverRef.current;
+    if (
+      openId === id &&
+      recentHover?.id === id &&
+      Date.now() - recentHover.at < 400
+    ) {
+      openedByHoverRef.current = null;
+      return;
+    }
+    openedByHoverRef.current = null;
     setOpenId(openId === id ? null : id);
   };
 
   const handleKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (event.key === "Escape" && openId !== null) {
       event.preventDefault();
+      event.stopPropagation();
       setOpenId(null);
     }
   };
@@ -162,15 +190,27 @@ export default function ExpandableNavbar({
       }
     };
 
+    const handleDocumentKeyDown = (event: globalThis.KeyboardEvent) => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        event.stopPropagation();
+        setOpenId(null);
+      }
+    };
+
     document.addEventListener("pointerdown", handlePointerDown);
-    return () => document.removeEventListener("pointerdown", handlePointerDown);
+    document.addEventListener("keydown", handleDocumentKeyDown, true);
+    return () => {
+      document.removeEventListener("pointerdown", handlePointerDown);
+      document.removeEventListener("keydown", handleDocumentKeyDown, true);
+    };
   }, [openId, setOpenId]);
 
   return (
     <nav
-      aria-label="Expandable navigation"
+      aria-label={ariaLabel}
       className={cn(
-        "relative rounded-2xl border border-foreground/10 bg-background shadow-lg",
+        "relative max-w-full rounded-2xl border border-border bg-card/90 text-card-foreground shadow-lg backdrop-blur-md",
         className
       )}
       onBlurCapture={handleBlurCapture}
@@ -179,43 +219,41 @@ export default function ExpandableNavbar({
       ref={navRef}
       style={{ width }}
     >
-      <ul className="flex items-center gap-1 p-2">
-        {items.map((item) => {
-          const isOpen = item.id === openId;
-          const panelId = `expandable-navbar-${generatedId}-${item.id}`;
-          return (
-            <li key={item.id}>
-              <SmoothButton
-                aria-controls={panelId}
-                aria-expanded={isOpen}
-                className={cn(
-                  "rounded-lg px-3 py-2 font-medium",
-                  isOpen
-                    ? "bg-foreground/10 text-foreground"
-                    : "text-muted-foreground"
-                )}
-                onClick={() => handleItemClick(item.id)}
-                onFocus={() => handleItemEnter(item.id)}
-                onPointerEnter={() => handleItemEnter(item.id)}
-                type="button"
-                variant="ghost"
-              >
-                {item.label}
-              </SmoothButton>
-            </li>
-          );
-        })}
-      </ul>
+      <div className="flex items-center justify-between gap-1.5 p-1.5">
+        <ul className="flex min-w-0 items-center gap-1">
+          {items.map((item) => {
+            const isOpen = item.id === openId;
+            const panelId = `expandable-navbar-${generatedId}-${item.id}`;
+            return (
+              <li key={item.id}>
+                <SmoothButton
+                  aria-controls={panelId}
+                  aria-expanded={isOpen}
+                  className={cn(
+                    "h-10 rounded-xl px-2.5 text-sm font-medium sm:px-3",
+                    isOpen
+                      ? "bg-brand/15 text-foreground"
+                      : "text-muted-foreground hover:text-foreground"
+                  )}
+                  onClick={() => handleItemClick(item.id)}
+                  onFocus={() => handleItemEnter(item.id)}
+                  onPointerEnter={() => handleItemEnter(item.id)}
+                  type="button"
+                  variant="ghost"
+                >
+                  {item.icon}
+                  <span>{item.label}</span>
+                </SmoothButton>
+              </li>
+            );
+          })}
+        </ul>
 
-      {/* Hidden mirror used to measure the target panel height without
-          waiting for the visible cross-fade animation to settle. */}
-      <div
-        aria-hidden="true"
-        className="invisible absolute inset-x-0 top-0"
-        ref={measureRef}
-        style={{ pointerEvents: "none" }}
-      >
-        <div className="p-4">{activeItem?.panel}</div>
+        {actions ? (
+          <div className="flex shrink-0 items-center gap-1.5 border-l border-border/70 pl-1.5">
+            {actions}
+          </div>
+        ) : null}
       </div>
 
       <motion.div
@@ -253,12 +291,27 @@ export default function ExpandableNavbar({
                   shouldReduceMotion ? { duration: 0 } : PANEL_TRANSITION
                 }
               >
-                <div className="p-4">{activeItem.panel}</div>
+                <div className="border-t border-border/60 p-3.5 sm:p-4">
+                  {activeItem.panel}
+                </div>
               </motion.div>
             ) : null}
           </AnimatePresence>
         </div>
       </motion.div>
+
+      {/* Hidden inert mirror placed after the visible panel so width matches
+          and screen readers / queries always target the visible panel first. */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none invisible absolute inset-x-0 top-0"
+        inert
+        ref={measureRef}
+      >
+        <div className="border-t border-border/60 p-3.5 sm:p-4">
+          {activeItem?.panel}
+        </div>
+      </div>
     </nav>
   );
 }

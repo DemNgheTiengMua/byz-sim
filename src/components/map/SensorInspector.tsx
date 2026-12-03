@@ -1,5 +1,6 @@
 import { Radio, X } from 'lucide-react';
 import { GlossaryHint } from '@/components/layout/GlossaryHint';
+import SmoothButton from '@/components/smoothui/smooth-button';
 import type { MapClientSummary } from '@/core/mapData';
 import type { SensorFeature } from '@/core/types';
 
@@ -30,7 +31,7 @@ export function SensorInspector({
   return (
     <aside
       aria-label="Spatial inspector"
-      className="pointer-events-auto w-80 max-w-[calc(100vw-4rem)] rounded-xl border border-border/80 bg-card/94 text-card-foreground shadow-xl backdrop-blur-md"
+      className="pointer-events-auto max-h-[min(320px,38dvh)] w-88 max-w-[calc(100vw-24px)] overflow-y-auto rounded-xl border border-border/80 bg-card/94 text-card-foreground shadow-xl backdrop-blur-md sm:max-h-none sm:w-96 sm:overflow-visible"
     >
       {clientSummary && (
         <div className="px-4 py-3">
@@ -48,46 +49,52 @@ export function SensorInspector({
                   </h3>
                   <GlossaryHint term="Client" />
                 </div>
-                <p className="text-[11px] text-muted-foreground tabular-nums">
+                <p className="text-xs text-muted-foreground tabular-nums">
                   {clientSummary.sensorCount} Sensors · {clientSummary.corridorNames.join(', ')}
                 </p>
               </div>
             </div>
 
-            <div className="flex items-center gap-1">
+            <div className="flex shrink-0 items-center gap-1">
               {isClientIsolated ? (
-                <button
+                <SmoothButton
                   aria-label="Show all Clients"
-                  className="inline-flex cursor-pointer items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-brand hover:bg-brand/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  className="h-9 px-3.5 text-sm font-medium text-brand hover:bg-brand/10"
                   onClick={() => onIsolateClient(null)}
+                  size="sm"
                   type="button"
+                  variant="ghost"
                 >
-                  Show all
-                </button>
+                  Show All
+                </SmoothButton>
               ) : (
-                <button
+                <SmoothButton
                   aria-label={`Isolate ${clientSummary.client}`}
-                  className="inline-flex cursor-pointer items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-brand hover:bg-brand/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  className="h-9 px-3.5 text-sm font-medium text-brand hover:bg-brand/10"
                   onClick={() => onIsolateClient(clientSummary.client)}
+                  size="sm"
                   type="button"
+                  variant="ghost"
                 >
-                  Isolate
-                </button>
+                  Isolate Client
+                </SmoothButton>
               )}
               {isClientIsolated && !props && (
-                <button
+                <SmoothButton
                   aria-label="Close inspector"
-                  className="inline-flex h-6 w-6 cursor-pointer items-center justify-center rounded-md text-muted-foreground hover:bg-muted/70 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  className="h-9 w-9 text-muted-foreground hover:bg-muted/70 hover:text-foreground"
                   onClick={() => onIsolateClient(null)}
+                  size="icon-sm"
                   type="button"
+                  variant="ghost"
                 >
-                  <X className="h-3.5 w-3.5" />
-                </button>
+                  <X className="h-4 w-4" />
+                </SmoothButton>
               )}
             </div>
           </div>
 
-          <div className="mt-2.5 grid grid-cols-2 gap-x-4 gap-y-1.5 border-t border-border/60 pt-2.5 text-xs">
+          <div className="mt-2.5 grid grid-cols-2 gap-x-4 gap-y-1.5 border-t border-border/60 pt-2.5 text-sm">
             <div className="flex items-center justify-between gap-2">
               <span className="text-muted-foreground">Mean daytime flow</span>
               <span className="font-mono font-medium tabular-nums">
@@ -145,22 +152,24 @@ export function SensorInspector({
       {props && coords && (
         <div className="border-t border-border/70 px-4 py-3">
           <div className="flex items-center justify-between gap-2">
-            <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-foreground">
-              <Radio className="h-3.5 w-3.5 text-brand" />
+            <span className="inline-flex items-center gap-1.5 text-sm font-semibold text-foreground">
+              <Radio className="h-4 w-4 text-brand" />
               Sensor {props.id}
               <GlossaryHint term="Sensor" />
             </span>
-            <button
+            <SmoothButton
               aria-label="Close sensor details"
-              className="inline-flex h-6 w-6 cursor-pointer items-center justify-center rounded-md text-muted-foreground hover:bg-muted/70 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              className="h-9 w-9 text-muted-foreground hover:bg-muted/70 hover:text-foreground"
               onClick={onCloseSensor}
+              size="icon-sm"
               type="button"
+              variant="ghost"
             >
-              <X className="h-3.5 w-3.5" />
-            </button>
+              <X className="h-4 w-4" />
+            </SmoothButton>
           </div>
 
-          <dl className="mt-2 space-y-1.5 text-xs">
+          <dl className="mt-2 space-y-1.5 text-sm">
             <div className="flex items-center justify-between">
               <dt className="flex items-center gap-1 text-muted-foreground">
                 Corridor (fwy)
@@ -184,7 +193,7 @@ export function SensorInspector({
             </div>
             <div className="flex items-center justify-between">
               <dt className="text-muted-foreground">Lat / Lng</dt>
-              <dd className="font-mono text-xs text-muted-foreground tabular-nums">
+              <dd className="font-mono text-sm text-muted-foreground tabular-nums">
                 {formatFinite(coords[1], 4)}, {formatFinite(coords[0], 4)}
               </dd>
             </div>

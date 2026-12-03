@@ -16,8 +16,9 @@ import {
   Sparkles,
 } from 'lucide-react';
 import { GlossaryHint } from '@/components/layout/GlossaryHint';
+import ButtonCopy from '@/components/smoothui/button-copy';
+import SmoothButton from '@/components/smoothui/smooth-button';
 import { Badge } from '@/components/ui/badge';
-import { Button } from '@/components/ui/button';
 import { buildExampleProseClaim, GATE_DESCRIPTIONS } from '@/core/rules';
 import type { GateFinding, GateId, ProseNumberToken } from '@/core/types';
 import { cn } from '@/lib/utils';
@@ -143,7 +144,6 @@ export function FaultLabView() {
     Partial<Record<GateId, boolean>>
   >({});
   const [undoProseDraft, setUndoProseDraft] = useState<string | null>(null);
-  const [copyState, setCopyState] = useState<'idle' | 'copied' | 'unavailable'>('idle');
   const [clipboardBlocked, setClipboardBlocked] = useState(false);
   const [copyAnnouncement, setCopyAnnouncement] = useState('');
   const [debouncedProseAnnouncement, setDebouncedProseAnnouncement] = useState('');
@@ -265,12 +265,11 @@ export function FaultLabView() {
     auditProse('');
   };
 
-  const scheduleCopyReset = (delayMs: number) => {
+  const scheduleAnnouncementReset = (delayMs: number) => {
     if (copyTimerRef.current !== null) {
       window.clearTimeout(copyTimerRef.current);
     }
     copyTimerRef.current = window.setTimeout(() => {
-      setCopyState('idle');
       setCopyAnnouncement('');
       copyTimerRef.current = null;
     }, delayMs);
@@ -280,24 +279,22 @@ export function FaultLabView() {
     const reportText = buildReportMarkdown();
 
     if (typeof navigator === 'undefined' || !navigator.clipboard?.writeText) {
-      setCopyState('unavailable');
       setClipboardBlocked(true);
       setCopyAnnouncement('Clipboard access blocked. Use Download .md instead.');
-      scheduleCopyReset(3000);
-      return;
+      scheduleAnnouncementReset(3000);
+      throw new Error('Clipboard access blocked');
     }
 
     try {
       await navigator.clipboard.writeText(reportText);
-      setCopyState('copied');
       setClipboardBlocked(false);
       setCopyAnnouncement('Integrity report copied to clipboard.');
-      scheduleCopyReset(2000);
-    } catch {
-      setCopyState('unavailable');
+      scheduleAnnouncementReset(2000);
+    } catch (error) {
       setClipboardBlocked(true);
       setCopyAnnouncement('Clipboard access blocked. Use Download .md instead.');
-      scheduleCopyReset(3000);
+      scheduleAnnouncementReset(3000);
+      throw error;
     }
   };
 
@@ -324,7 +321,7 @@ export function FaultLabView() {
   };
 
   return (
-    <div className="h-full w-full overflow-y-auto px-4 pb-28 pt-36 sm:px-6 md:pt-24 lg:px-10">
+    <div className="h-full w-full overflow-y-auto px-4 pb-28 pt-36 sm:px-6 lg:px-10 lg:pt-24">
       <div className="mx-auto max-w-5xl space-y-6">
         {/* Workbench Header + Loaded Scope */}
         <section className="space-y-4 rounded-2xl border border-border bg-card/95 p-5 shadow-xl backdrop-blur-md">
@@ -357,39 +354,29 @@ export function FaultLabView() {
                 </span>
               </div>
 
-              <Button
-                className="min-h-9 h-9 gap-1.5"
-                onClick={handleCopySummary}
-                size="sm"
-                type="button"
-                variant="outline"
-              >
-                {copyState === 'copied' ? (
-                  <>
-                    <Check aria-hidden="true" className="h-3.5 w-3.5 text-green-ink" />
-                    Copied
-                  </>
-                ) : copyState === 'unavailable' ? (
-                  'Clipboard Blocked'
-                ) : (
-                  <>
-                    <Copy aria-hidden="true" className="h-3.5 w-3.5" />
-                    Copy Report
-                  </>
-                )}
-              </Button>
+              <ButtonCopy
+                errorIcon={<AlertTriangle aria-hidden="true" className="h-4 w-4 text-destructive-ink" />}
+                errorLabel="Clipboard Blocked"
+                idleIcon={<Copy aria-hidden="true" className="h-4 w-4" />}
+                idleLabel="Copy Report"
+                loadingDuration={0}
+                loadingLabel="Copying..."
+                onCopy={handleCopySummary}
+                successIcon={<Check aria-hidden="true" className="h-4 w-4 text-green-ink" />}
+                successLabel="Copied"
+              />
 
-              {(clipboardBlocked || copyState === 'unavailable') && (
-                <Button
-                  className="min-h-9 h-9 gap-1.5"
+              {clipboardBlocked && (
+                <SmoothButton
+                  className="h-10 gap-2 px-4 text-sm hover:bg-muted hover:text-foreground"
                   onClick={handleDownloadReport}
-                  size="sm"
+                  prefix={<Download aria-hidden="true" className="h-4 w-4" />}
+                  size="default"
                   type="button"
                   variant="outline"
                 >
-                  <Download aria-hidden="true" className="h-3.5 w-3.5" />
                   Download .md
-                </Button>
+                </SmoothButton>
               )}
 
               <span aria-live="polite" className="sr-only">
@@ -436,27 +423,27 @@ export function FaultLabView() {
                 onChange={handleDirectUpload}
                 type="file"
               />
-              <Button
-                className="min-h-9 h-9 shrink-0 gap-1.5 text-xs"
+              <SmoothButton
+                className="h-10 shrink-0 gap-2 px-4 text-sm hover:bg-muted hover:text-foreground"
                 disabled={isIngesting}
                 onClick={() => fileInputRef.current?.click()}
-                size="sm"
+                prefix={<Plus aria-hidden="true" className="h-4 w-4" />}
+                size="default"
                 type="button"
                 variant="outline"
               >
-                <Plus aria-hidden="true" className="h-3.5 w-3.5" />
                 {isIngesting ? 'Loading...' : 'Add CSV / JSON'}
-              </Button>
-              <Button
-                className="min-h-9 h-9 shrink-0 gap-1.5 text-xs"
+              </SmoothButton>
+              <SmoothButton
+                className="h-10 shrink-0 gap-2 px-4 text-sm hover:bg-muted hover:text-foreground"
                 onClick={openDataDrawer}
-                size="sm"
+                prefix={<FolderOpen aria-hidden="true" className="h-4 w-4" />}
+                size="default"
                 type="button"
                 variant="ghost"
               >
-                <FolderOpen aria-hidden="true" className="h-3.5 w-3.5" />
                 Manage Files
-              </Button>
+              </SmoothButton>
             </div>
           </div>
         </section>
@@ -478,41 +465,47 @@ export function FaultLabView() {
 
             <div className="flex flex-wrap items-center gap-2">
               {datasetFailingCount > 0 && (
-                <Button
+                <SmoothButton
                   aria-pressed={effectiveFailuresOnly}
                   className={cn(
-                    'min-h-9 h-9 gap-1.5 text-xs',
-                    effectiveFailuresOnly &&
-                      'border-destructive/55 bg-destructive/12 text-destructive-ink hover:bg-destructive/18'
+                    'h-9 gap-2 px-3.5 text-sm',
+                    effectiveFailuresOnly
+                      ? 'border-destructive/55 bg-destructive/12 text-destructive-ink hover:bg-destructive/18 hover:text-destructive-ink'
+                      : 'hover:bg-muted hover:text-foreground'
                   )}
                   onClick={() => setFailuresOnly((prev) => !prev)}
+                  prefix={<AlertTriangle aria-hidden="true" className="h-4 w-4" />}
                   size="sm"
                   type="button"
                   variant="outline"
                 >
-                  <AlertTriangle aria-hidden="true" className="h-3.5 w-3.5" />
                   Failures only
-                </Button>
+                </SmoothButton>
               )}
 
-              <Button
+              <SmoothButton
                 aria-pressed={explainAll}
-                className="min-h-9 h-9 gap-1.5 text-xs"
+                className={cn(
+                  'h-9 gap-2 px-3.5 text-sm',
+                  !explainAll && 'hover:bg-muted hover:text-foreground'
+                )}
                 onClick={() => {
                   setExplainAll((prev) => !prev);
                   setExplanationOverrides({});
                 }}
+                prefix={
+                  explainAll ? (
+                    <ChevronUp aria-hidden="true" className="h-4 w-4" />
+                  ) : (
+                    <ChevronDown aria-hidden="true" className="h-4 w-4" />
+                  )
+                }
                 size="sm"
                 type="button"
                 variant={explainAll ? 'secondary' : 'outline'}
               >
-                {explainAll ? (
-                  <ChevronUp aria-hidden="true" className="h-3.5 w-3.5" />
-                ) : (
-                  <ChevronDown aria-hidden="true" className="h-3.5 w-3.5" />
-                )}
                 Explain all rules
-              </Button>
+              </SmoothButton>
             </div>
           </div>
 
@@ -596,30 +589,30 @@ export function FaultLabView() {
                         </div>
 
                         {hiddenRefCount > 0 && (
-                          <button
+                          <SmoothButton
                             aria-expanded={isExpanded}
-                            className="inline-flex min-h-9 cursor-pointer items-center gap-1 rounded-md px-2 py-1 font-mono text-xs font-medium text-foreground/85 hover:bg-background/70 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                            className="h-9 gap-1.5 px-3 font-mono text-sm font-medium text-foreground/85 hover:bg-background/70 hover:text-foreground"
                             onClick={() =>
                               setExpandedRefs((prev) => ({
                                 ...prev,
                                 [gate.id]: !isExpanded,
                               }))
                             }
+                            prefix={
+                              isExpanded ? (
+                                <ChevronUp aria-hidden="true" className="h-4 w-4" />
+                              ) : (
+                                <ChevronDown aria-hidden="true" className="h-4 w-4" />
+                              )
+                            }
+                            size="sm"
                             type="button"
+                            variant="ghost"
                           >
-                            {isExpanded ? (
-                              <>
-                                <ChevronUp aria-hidden="true" className="h-3.5 w-3.5" />
-                                Show fewer samples
-                              </>
-                            ) : (
-                              <>
-                                <ChevronDown aria-hidden="true" className="h-3.5 w-3.5" />
-                                Show +{hiddenRefCount} more sample
-                                {hiddenRefCount === 1 ? '' : 's'}
-                              </>
-                            )}
-                          </button>
+                            {isExpanded
+                              ? 'Show fewer samples'
+                              : `Show +${hiddenRefCount} more sample${hiddenRefCount === 1 ? '' : 's'}`}
+                          </SmoothButton>
                         )}
                       </div>
                     )}
@@ -627,25 +620,29 @@ export function FaultLabView() {
 
                   {/* Progressive Disclosure: What & Why */}
                   <div className="space-y-2 border-t border-border/60 pt-2">
-                    <button
+                    <SmoothButton
                       aria-controls={explainPanelId}
                       aria-expanded={isExplanationOpen}
-                      className="inline-flex min-h-9 cursor-pointer items-center gap-1.5 rounded-md px-2 py-1 text-xs font-medium text-muted-foreground transition-colors hover:bg-background/75 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                      className="h-9 gap-1.5 px-3 text-sm font-medium text-muted-foreground hover:bg-background/75 hover:text-foreground"
                       onClick={() =>
                         setExplanationOverrides((prev) => ({
                           ...prev,
                           [gate.id]: !isExplanationOpen,
                         }))
                       }
+                      prefix={
+                        isExplanationOpen ? (
+                          <ChevronUp aria-hidden="true" className="h-4 w-4" />
+                        ) : (
+                          <ChevronDown aria-hidden="true" className="h-4 w-4" />
+                        )
+                      }
+                      size="sm"
                       type="button"
+                      variant="ghost"
                     >
-                      {isExplanationOpen ? (
-                        <ChevronUp aria-hidden="true" className="h-3.5 w-3.5" />
-                      ) : (
-                        <ChevronDown aria-hidden="true" className="h-3.5 w-3.5" />
-                      )}
                       What &amp; Why
-                    </button>
+                    </SmoothButton>
 
                     {isExplanationOpen && (
                       <div
@@ -696,45 +693,45 @@ export function FaultLabView() {
 
             <div className="flex flex-wrap items-center gap-2">
               {showRestoreDraft && (
-                <Button
-                  className="min-h-9 h-9 gap-1.5"
+                <SmoothButton
+                  className="h-10 gap-2 px-4 text-sm hover:bg-muted hover:text-foreground"
                   onClick={handleRestoreDraft}
-                  size="sm"
+                  prefix={<RotateCcw aria-hidden="true" className="h-4 w-4" />}
+                  size="default"
                   type="button"
                   variant="ghost"
                 >
-                  <RotateCcw aria-hidden="true" className="h-3.5 w-3.5" />
                   Restore Draft
-                </Button>
+                </SmoothButton>
               )}
-              <Button
-                className="min-h-9 h-9 gap-1.5"
+              <SmoothButton
+                className="h-10 gap-2 px-4 text-sm hover:bg-muted hover:text-foreground"
                 onClick={handleLoadExample}
-                size="sm"
+                prefix={<Sparkles aria-hidden="true" className="h-4 w-4" />}
+                size="default"
                 type="button"
                 variant="outline"
               >
-                <Sparkles aria-hidden="true" className="h-3.5 w-3.5" />
                 Try Example Claim
-              </Button>
+              </SmoothButton>
             </div>
           </div>
 
           <div className="space-y-2">
             <div className="flex items-center justify-between gap-2">
-              <label className="text-xs font-medium text-muted-foreground" htmlFor="r7-prose-input">
+              <label className="text-sm font-medium text-muted-foreground" htmlFor="r7-prose-input">
                 Draft paragraph or table caption
               </label>
               {proseInput && (
-                <Button
-                  className="min-h-9 h-9 px-2.5 font-mono text-xs text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                <SmoothButton
+                  className="h-9 px-3.5 font-mono text-sm text-muted-foreground hover:bg-muted hover:text-foreground"
                   onClick={handleClearProse}
                   size="sm"
                   type="button"
                   variant="ghost"
                 >
                   Clear prose
-                </Button>
+                </SmoothButton>
               )}
             </div>
             <textarea

@@ -233,39 +233,73 @@ describe('Seam 3: MapReplayView, Legend, SensorInspector, Partitions & Persisten
     expect(container.textContent).toContain('SR94-W');
     expect(container.textContent).toContain('308.76');
 
-    // Distilled top-right Map view controls <= 3 primary buttons
+    // Distilled top-right Map view controls <= 3 primary buttons (ExpandableNavbar)
     const viewControls = container.querySelector('[aria-label="Map view controls"]');
     expect(viewControls?.querySelectorAll('button')).toHaveLength(3);
 
-    // Open Layers popover -> exposes 2.5D/2D projection, Flow Pillars, and Carto Basemap style
-    const layersBtn = findButtonByText(container, 'Layers');
+    // Open Layers panel -> pointerEnter + click keeps it open (never immediately toggles closed)
+    const layersBtn = findButtonByText(viewControls!, 'Layers');
     expect(layersBtn).toBeDefined();
+    expect(layersBtn?.getAttribute('aria-expanded')).toBe('false');
     await act(async () => {
+      layersBtn?.dispatchEvent(new Event('pointerenter', { bubbles: true }));
       layersBtn?.click();
     });
-    expect(document.body.textContent).toContain('2.5D (45°)');
-    expect(document.body.textContent).toContain('Voyager');
-    const voyagerOpt = findButtonByText(document.body, 'Voyager');
+    expect(layersBtn?.getAttribute('aria-expanded')).toBe('true');
+    expect(container.textContent).toContain('2.5D (45°)');
+    expect(container.textContent).toContain('Voyager');
+    const voyagerOpt = findButtonByText(container, 'Voyager');
     await act(async () => {
       voyagerOpt?.click();
     });
     expect(useBenchStore.getState().cartoStyle).toBe('voyager');
 
-    // Open Partitions popover -> shows 7 schemes including P-A and P-C-k32
-    const partBtn = findButtonByText(container, 'Partitions');
+    // Open Partitions panel -> shows 7 schemes including P-A and P-C-k32
+    const partBtn = findButtonByText(viewControls!, 'Partitions');
     expect(partBtn).toBeDefined();
     await act(async () => {
       partBtn?.click();
     });
-    expect(document.body.textContent).toContain('P-A');
-    expect(document.body.textContent).toContain('P-C-k32');
+    expect(partBtn?.getAttribute('aria-expanded')).toBe('true');
+    expect(layersBtn?.getAttribute('aria-expanded')).toBe('false');
+    expect(container.textContent).toContain('P-A');
+    expect(container.textContent).toContain('P-C-k32');
 
-    // Trigger auto-offline fallback -> updates mode + displays notice
+    // Escape closes open ExpandableNavbar panel without clearing inspected sensor
+    await act(async () => {
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    });
+    expect(partBtn?.getAttribute('aria-expanded')).toBe('false');
+    expect(useBenchStore.getState().selectedSensorId).toBe('1108285');
+
+    // Open Layers again, then Reset View -> resets camera AND closes open panel
+    await act(async () => {
+      layersBtn?.click();
+    });
+    expect(layersBtn?.getAttribute('aria-expanded')).toBe('true');
+    const easeCallsBeforeReset = mapSpyState.easeToCalls.length;
+    const resetViewBtn = findButtonByText(viewControls!, 'Reset View');
+    expect(resetViewBtn).toBeDefined();
+    await act(async () => {
+      resetViewBtn?.click();
+    });
+    expect(mapSpyState.easeToCalls.length).toBeGreaterThan(easeCallsBeforeReset);
+    expect(layersBtn?.getAttribute('aria-expanded')).toBe('false');
+
+    // Trigger auto-offline fallback -> updates mode + displays SmoothUI Alert notice
     await act(async () => {
       useBenchStore.getState().triggerAutoOfflineFallback('Tile CDN failed — Offline Vector active');
     });
     expect(useBenchStore.getState().mapMode).toBe('offline');
     expect(container.textContent).toContain('Offline Vector');
+    expect(container.textContent).toContain('Tile CDN failed — Offline Vector active');
+
+    const dismissBtn = container.querySelector('button[aria-label="Dismiss offline notice"]') as HTMLButtonElement | null;
+    expect(dismissBtn).not.toBeNull();
+    await act(async () => {
+      dismissBtn?.click();
+    });
+    expect(useBenchStore.getState().mapAutoOfflineReason).toBeNull();
   });
 
   it('keeps MapLibre Map mounted across tab switches without re-initializing WebGL', async () => {

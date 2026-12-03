@@ -1,6 +1,13 @@
 import { useMemo, useState } from 'react';
 import { ChevronDown, ChevronUp, RotateCcw, Search, X } from 'lucide-react';
 import { GlossaryHint } from '@/components/layout/GlossaryHint';
+import {
+  CollapsiblePanel,
+  CollapsibleRoot,
+  CollapsibleTrigger,
+} from '@/components/smoothui/collapsible';
+import Input from '@/components/smoothui/input';
+import SmoothButton from '@/components/smoothui/smooth-button';
 import type { MapClientSummary } from '@/core/mapData';
 import type { SensorFeature } from '@/core/types';
 import { cn } from '@/lib/utils';
@@ -55,63 +62,80 @@ export function MapLegend({
     return hits;
   }, [sensors, trimmed, onSelectSensor]);
 
+  const handleJumpSensor = (sensorId: string) => {
+    if (typeof window !== 'undefined' && window.innerWidth < 640) {
+      setExpanded(false);
+    }
+    onSelectSensor?.(sensorId);
+  };
+
   return (
     <section
       aria-label="Client map legend"
-      className="pointer-events-auto w-64 max-w-[calc(100vw-4.5rem)] rounded-xl border border-border/80 bg-card/94 text-card-foreground shadow-lg backdrop-blur-md sm:w-72"
+      className="pointer-events-auto w-72 max-w-[calc(100vw-4.5rem)] sm:w-80"
     >
-      <div className="flex items-center justify-between gap-2 px-3.5 py-2.5">
-        <div className="flex min-w-0 items-center gap-1.5">
-          <span className="truncate text-xs font-semibold tracking-wide text-foreground uppercase">
-            Clients ({summaries.length})
-          </span>
-          <GlossaryHint term="Client" />
-        </div>
+      <CollapsibleRoot
+        className="rounded-xl border border-border/80 bg-card/94 text-card-foreground shadow-lg backdrop-blur-md"
+        onOpenChange={setExpanded}
+        open={expanded}
+      >
+        <div className="flex items-center justify-between gap-2 px-3.5 py-2">
+          <div className="flex min-w-0 items-center gap-1.5">
+            <span className="truncate text-sm font-semibold tracking-wide text-foreground">
+              Clients ({summaries.length})
+            </span>
+            <GlossaryHint term="Client" />
+          </div>
 
-        <div className="flex items-center gap-1">
-          {selectedClient !== null && (
-            <button
-              aria-label="Reset client filter"
-              className="inline-flex cursor-pointer items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-brand hover:bg-brand/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-              onClick={() => onSelectClient(null)}
-              type="button"
+          <div className="flex items-center gap-1">
+            {selectedClient !== null && (
+              <SmoothButton
+                aria-label="Reset client filter"
+                className="h-9 px-2.5 text-sm font-medium text-brand hover:bg-brand/10"
+                onClick={() => onSelectClient(null)}
+                size="sm"
+                type="button"
+                variant="ghost"
+              >
+                <RotateCcw className="h-3.5 w-3.5" />
+                All
+              </SmoothButton>
+            )}
+            <CollapsibleTrigger
+              aria-label={expanded ? 'Collapse legend' : 'Expand legend'}
+              className="flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-md border-0 p-0 text-muted-foreground hover:bg-muted/70 hover:text-foreground"
+              hideChevron
             >
-              <RotateCcw className="h-3 w-3" />
-              All
-            </button>
-          )}
-          <button
-            aria-expanded={expanded}
-            aria-label={expanded ? 'Collapse legend' : 'Expand legend'}
-            className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-md text-muted-foreground hover:bg-muted/70 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-            onClick={() => setExpanded((v) => !v)}
-            type="button"
-          >
-            {expanded ? <ChevronDown className="h-4 w-4" /> : <ChevronUp className="h-4 w-4" />}
-          </button>
+              <span className="flex items-center justify-center">
+                {expanded ? (
+                  <ChevronDown className="h-4 w-4" />
+                ) : (
+                  <ChevronUp className="h-4 w-4" />
+                )}
+              </span>
+            </CollapsibleTrigger>
+          </div>
         </div>
-      </div>
 
-      <div className="border-t border-border/60 px-3.5 py-1.5 text-xs text-muted-foreground tabular-nums">
-        {totalSensors.toLocaleString()} Sensors · {corridorCount} Corridors
-      </div>
+        <div className="border-t border-border/60 px-3.5 py-1.5 text-xs text-muted-foreground tabular-nums">
+          {totalSensors.toLocaleString()} Sensors · {corridorCount} Corridors
+        </div>
 
-      {expanded && (
-        <>
-          <div className="border-t border-border/60 px-2.5 py-2">
+        <CollapsiblePanel className="border-t border-border/60 [&>div]:p-0">
+          <div className="px-3 py-2.5">
             <div className="relative flex items-center">
               <Search
                 aria-hidden="true"
-                className="pointer-events-none absolute left-2.5 h-3.5 w-3.5 text-muted-foreground"
+                className="pointer-events-none absolute left-3 h-4 w-4 text-muted-foreground"
               />
-              <input
+              <Input
                 aria-label="Filter Clients or jump to Sensor ID"
-                className="h-8 w-full rounded-md border border-border/80 bg-background/70 pl-8 pr-7 text-xs text-foreground placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                className="h-10 border-border/80 bg-background/70 pr-9 pl-9 text-sm text-foreground placeholder:text-muted-foreground md:text-sm"
                 onChange={(e) => setQuery(e.target.value)}
                 onKeyDown={(e) => {
                   if (e.key === 'Enter') {
                     if (matchingSensors.length > 0 && onSelectSensor) {
-                      onSelectSensor(String(matchingSensors[0].properties.id));
+                      handleJumpSensor(String(matchingSensors[0].properties.id));
                     } else if (ordered.length > 0) {
                       onSelectClient(ordered[0].client);
                     }
@@ -125,26 +149,28 @@ export function MapLegend({
                 value={query}
               />
               {query && (
-                <button
+                <SmoothButton
                   aria-label="Clear filter query"
-                  className="absolute right-1.5 inline-flex h-5 w-5 cursor-pointer items-center justify-center rounded text-muted-foreground hover:text-foreground"
+                  className="absolute right-0.5 h-9 w-9 text-muted-foreground hover:text-foreground"
                   onClick={() => setQuery('')}
+                  size="icon-sm"
                   type="button"
+                  variant="ghost"
                 >
-                  <X className="h-3 w-3" />
-                </button>
+                  <X className="h-4 w-4" />
+                </SmoothButton>
               )}
             </div>
           </div>
 
-          <div className="max-h-40 overflow-y-auto border-t border-border/60 py-1 sm:max-h-52">
+          <div className="max-h-32 overflow-y-auto border-t border-border/60 py-1 sm:max-h-56">
             {matchingSensors.length > 0 && (
               <div className="border-b border-border/50 pb-1">
                 {matchingSensors.map((s) => (
                   <button
                     key={s.properties.id}
-                    className="flex w-full cursor-pointer items-center justify-between gap-2 px-3.5 py-1.5 text-left text-xs hover:bg-muted/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                    onClick={() => onSelectSensor?.(String(s.properties.id))}
+                    className="flex min-h-10 w-full cursor-pointer items-center justify-between gap-2 px-3.5 py-2 text-left text-sm hover:bg-muted/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    onClick={() => handleJumpSensor(String(s.properties.id))}
                     type="button"
                   >
                     <span className="font-mono font-medium text-foreground">
@@ -167,23 +193,23 @@ export function MapLegend({
                   key={row.client}
                   aria-pressed={isSelected}
                   className={cn(
-                    'flex w-full cursor-pointer items-center justify-between gap-2 px-3.5 py-1.5 text-left text-xs transition-colors hover:bg-muted/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                    'flex min-h-10 w-full cursor-pointer items-center justify-between gap-2 px-3.5 py-2 text-left text-sm transition-colors hover:bg-muted/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
                     isSelected && 'bg-brand/15 font-semibold text-foreground',
                     isDimmed && 'opacity-75',
                   )}
                   onClick={() => onSelectClient(isSelected ? null : row.client)}
                   type="button"
                 >
-                  <span className="flex min-w-0 items-center gap-2">
+                  <span className="flex min-w-0 items-center gap-2.5">
                     <span
                       aria-hidden="true"
                       className="h-2.5 w-2.5 shrink-0 rounded-full ring-1 ring-black/20 dark:ring-white/25"
                       style={{ backgroundColor: row.color }}
                     />
-                    <span className="truncate font-mono text-xs">{row.client}</span>
+                    <span className="truncate font-mono text-sm">{row.client}</span>
                   </span>
 
-                  <span className="flex shrink-0 items-center gap-2 font-mono text-xs text-muted-foreground tabular-nums">
+                  <span className="flex shrink-0 items-center gap-2 font-mono text-sm text-muted-foreground tabular-nums">
                     {typeof row.localGain === 'number' && Number.isFinite(row.localGain) && (
                       <span className="text-green-ink">
                         {row.localGain > 0
@@ -198,13 +224,13 @@ export function MapLegend({
             })}
 
             {ordered.length === 0 && matchingSensors.length === 0 && (
-              <p className="px-3.5 py-2 text-xs text-muted-foreground">
+              <p className="px-3.5 py-2.5 text-sm text-muted-foreground">
                 No matching Client or Sensor ID.
               </p>
             )}
           </div>
-        </>
-      )}
+        </CollapsiblePanel>
+      </CollapsibleRoot>
     </section>
   );
 }

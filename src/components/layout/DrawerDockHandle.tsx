@@ -1,6 +1,7 @@
 import { useState } from 'react';
-import { AlertTriangle, ChevronLeft, SlidersHorizontal } from 'lucide-react';
+import { AlertTriangle, SlidersHorizontal } from 'lucide-react';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
+import Kbd from '@/components/smoothui/kbd';
 import { cn } from '@/lib/utils';
 import { useBenchStore } from '@/store/useBenchStore';
 import { RollingCount } from './RollingCount';
@@ -29,17 +30,17 @@ export function DrawerDockHandle() {
           key="drawer-dock-handle"
           aria-label={`Open Data & Control (${loadedCount} loaded${hasErrors ? `, ${errorCount} schema error${errorCount > 1 ? 's' : ''}` : ''})`}
           className={cn(
-            'group fixed top-1/2 right-0 z-40 flex -translate-y-1/2 cursor-pointer items-center gap-2.5 rounded-l-2xl rounded-r-none border border-r-0 border-border bg-card/95 py-2.5 pl-3 pr-3.5 shadow-2xl ring-1 ring-inset ring-foreground/[0.04] backdrop-blur-md',
-            'min-h-11 transition-colors duration-200 hover:border-brand/70 hover:bg-card focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+            'group fixed top-3 right-3.5 z-50 flex min-h-[52px] cursor-pointer items-center gap-2 rounded-full border border-border/80 bg-card/90 p-1.5 pr-3 text-sm shadow-sm backdrop-blur-md sm:top-3.5 sm:right-5',
+            'transition-colors duration-200 hover:border-brand/70 hover:bg-card focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
             hasErrors && 'border-destructive/80 hover:border-destructive'
           )}
-          initial={shouldReduceMotion ? { opacity: 0 } : { opacity: 0, x: 16 }}
+          initial={shouldReduceMotion ? { opacity: 0 } : { opacity: 0, y: -8 }}
           animate={
             shouldReduceMotion
               ? { opacity: 1 }
-              : { opacity: 1, x: isHovered ? -2 : 0 }
+              : { opacity: 1, y: isHovered ? -1 : 0 }
           }
-          exit={shouldReduceMotion ? { opacity: 0 } : { opacity: 0, x: 16 }}
+          exit={shouldReduceMotion ? { opacity: 0 } : { opacity: 0, y: -8 }}
           onClick={() => setDrawerOpen(true)}
           onHoverEnd={() => setIsHovered(false)}
           onHoverStart={() => setIsHovered(true)}
@@ -47,29 +48,27 @@ export function DrawerDockHandle() {
           transition={shouldReduceMotion ? { duration: 0 } : HANDLE_SPRING}
           type="button"
         >
-          <ChevronLeft className="h-4 w-4 text-muted-foreground transition-transform duration-200 group-hover:-translate-x-1 group-hover:text-brand" />
-
-          <div className="relative flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-border bg-background/90 text-brand transition-colors duration-200 group-hover:border-brand/60 group-hover:bg-brand/12">
+          <div className="relative flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-border/70 bg-background/85 text-brand transition-colors duration-200 group-hover:border-brand/60 group-hover:bg-brand/12">
             <SlidersHorizontal className="h-4 w-4" />
             {(hasErrors || loadedCount > 0) && (
               <span
                 aria-hidden="true"
                 className={cn(
-                  'absolute -right-0.5 -top-0.5 h-2 w-2 rounded-full ring-2 ring-card',
+                  'absolute right-0.5 top-0.5 h-2 w-2 rounded-full ring-2 ring-card',
                   hasErrors ? 'bg-destructive' : 'bg-brand'
                 )}
               />
             )}
           </div>
 
-          <div className="flex items-center gap-2.5">
-            <span className="font-display text-sm font-semibold tracking-tight text-foreground sm:text-base">
+          <div className="flex items-center gap-2">
+            <span className="font-display text-sm font-semibold tracking-tight text-foreground">
               <span className="xl:hidden">Data</span>
               <span className="hidden xl:inline">Data &amp; Control</span>
             </span>
             <span
               className={cn(
-                'inline-flex min-w-7 items-center justify-center rounded-md border border-border bg-background/90 px-2 py-0.5 font-mono text-xs font-semibold tabular-nums transition-colors duration-200',
+                'inline-flex min-w-7 items-center justify-center rounded-full border border-border bg-background/90 px-2 py-0.5 font-mono text-xs font-semibold tabular-nums transition-colors duration-200',
                 loadedCount > 0
                   ? 'border-brand/45 text-brand'
                   : 'text-muted-foreground group-hover:border-brand/45 group-hover:text-foreground'
@@ -78,9 +77,9 @@ export function DrawerDockHandle() {
             >
               <RollingCount value={loadedCount} />
             </span>
-            <kbd className="hidden rounded border border-border/80 bg-background/85 px-1.5 py-0.5 font-mono text-xs font-medium text-muted-foreground opacity-0 transition-opacity duration-150 group-hover:opacity-100 xl:inline-block">
+            <Kbd className="hidden h-6 px-2 font-mono text-xs xl:inline-flex">
               Ctrl+.
-            </kbd>
+            </Kbd>
             {hasErrors && (
               <span
                 className="inline-flex items-center gap-1 rounded-md border border-destructive/50 bg-destructive/15 px-2 py-0.5 font-mono text-xs font-semibold text-destructive-ink tabular-nums"

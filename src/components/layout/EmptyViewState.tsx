@@ -8,7 +8,7 @@ import {
   ShieldAlert,
   Table2,
 } from 'lucide-react';
-import { Button } from '@/components/ui/button';
+import SmoothButton from '@/components/smoothui/smooth-button';
 import {
   extractFilesFromDataTransfer,
   hasDirectoryInDataTransfer,
@@ -117,16 +117,17 @@ export function EmptyViewState({ readiness, description }: EmptyViewStateProps) 
             </div>
           </div>
 
-          <Button
+          <SmoothButton
             aria-label="Open Data & Control drawer"
-            className="h-10 shrink-0 gap-2 border-border/90 px-4 text-sm font-medium transition-colors hover:border-brand/60 hover:bg-brand/10 hover:text-foreground"
+            className="h-10 shrink-0 gap-2 border-border/90 px-5 text-sm font-medium hover:border-brand/60 hover:bg-brand/10 hover:text-foreground"
             onClick={openDataDrawer}
+            prefix={<PanelRightOpen className="h-4 w-4 text-brand" />}
             size="default"
+            type="button"
             variant="outline"
           >
-            <PanelRightOpen className="h-4 w-4 text-brand" />
             <span className="hidden sm:inline">Data &amp; Control</span>
-          </Button>
+          </SmoothButton>
         </div>
 
         <p className="mb-5 text-pretty text-sm leading-relaxed text-muted-foreground sm:text-base">{description}</p>
@@ -135,7 +136,7 @@ export function EmptyViewState({ readiness, description }: EmptyViewStateProps) 
           <LinearUploadChecklist viewFilter={readiness.viewId} />
         </div>
 
-        <div className="space-y-2.5">
+        <div className="space-y-2.5 [&_[role=button]]:rounded-none [&_[role=button]]:border-x-0 [&_[role=button]]:border-y">
           <FolderDropUpload
             key={`empty-${uploadResetKey}`}
             disabled={isIngesting}
@@ -162,13 +163,15 @@ export function EmptyViewState({ readiness, description }: EmptyViewStateProps) 
               </div>
             </div>
             {schemaErrors.length > 1 && (
-              <button
-                className="ml-5.5 inline-flex min-h-8 cursor-pointer items-center font-medium underline underline-offset-2 hover:text-destructive-ink/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              <SmoothButton
+                className="ml-5.5 h-9 px-0 text-sm font-medium text-destructive-ink underline underline-offset-2 hover:text-destructive-ink/80"
                 onClick={openDataDrawer}
+                size="sm"
                 type="button"
+                variant="link"
               >
                 View all {schemaErrors.length} errors in Data &amp; Control
-              </button>
+              </SmoothButton>
             )}
           </div>
         )}

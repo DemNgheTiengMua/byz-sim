@@ -3,7 +3,6 @@ import {
   Activity,
   AlertTriangle,
   ArrowRight,
-  ChevronDown,
   Loader2,
   Moon,
   Sun,
@@ -11,6 +10,12 @@ import {
 } from 'lucide-react';
 import { FolderDropUpload } from '@/components/layout/FolderDropUpload';
 import { LinearUploadChecklist } from '@/components/layout/LinearUploadChecklist';
+import Alert from '@/components/smoothui/alert';
+import {
+  CollapsiblePanel,
+  CollapsibleRoot,
+  CollapsibleTrigger,
+} from '@/components/smoothui/collapsible';
 import SmoothButton from '@/components/smoothui/smooth-button';
 import { Badge } from '@/components/ui/badge';
 import { CORE_REQUIRED_KEYS } from '@/core/constants';
@@ -33,7 +38,6 @@ export function OnboardingGateView() {
   const enterWorkbench = useBenchStore((s) => s.enterWorkbench);
   const dismissSchemaErrors = useBenchStore((s) => s.dismissSchemaErrors);
 
-  const [optionalOpen, setOptionalOpen] = useState(false);
   const [isEntering, setIsEntering] = useState(false);
   const [isCardDragOver, setIsCardDragOver] = useState(false);
   const dragDepthRef = useRef(0);
@@ -102,22 +106,25 @@ export function OnboardingGateView() {
 
   return (
     <div className="relative flex h-full w-full flex-col overflow-y-auto px-4 py-16 sm:px-6 sm:py-12">
-      <button
+      <SmoothButton
         aria-label={
           theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'
         }
         aria-pressed={theme === 'dark'}
-        className="fixed top-4 right-4 z-50 inline-flex min-h-10 min-w-10 cursor-pointer items-center justify-center rounded-full border border-border/80 bg-card/90 text-foreground shadow-sm backdrop-blur-md transition-colors hover:border-brand/55 hover:bg-card focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        className="fixed top-4 right-4 z-50 border-border/80 bg-card/90 text-foreground shadow-sm backdrop-blur-md hover:border-brand/55 hover:bg-card hover:text-foreground"
         onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}
+        shape="pill"
+        size="icon"
         title={theme === 'dark' ? 'Light theme' : 'Dark theme'}
         type="button"
+        variant="outline"
       >
         {theme === 'dark' ? (
           <Sun className="h-4 w-4 text-brand" />
         ) : (
           <Moon className="h-4 w-4 text-brand" />
         )}
-      </button>
+      </SmoothButton>
 
       <div
         className={cn(
@@ -173,37 +180,27 @@ export function OnboardingGateView() {
         <LinearUploadChecklist slotKeys={CORE_REQUIRED_KEYS} />
 
         <div className="mt-4">
-          <button
-            aria-controls="onboarding-optional-datasets"
-            aria-expanded={optionalOpen}
-            className="flex min-h-10 w-full cursor-pointer items-center justify-between gap-2 rounded-lg px-2 py-2 text-left text-sm font-medium text-foreground transition-colors hover:bg-brand/[0.05] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-            onClick={() => setOptionalOpen((prev) => !prev)}
-            type="button"
+          <CollapsibleRoot
+            className="rounded-none border-x-0 border-y border-border/80 bg-transparent"
+            defaultOpen={false}
           >
-            <span className="flex min-w-0 items-center gap-2">
-              <span>Optional Datasets</span>
-              <span className="font-mono text-xs text-muted-foreground tabular-nums">
-                {optionalLoadedCount > 0
-                  ? `${optionalLoadedCount} loaded`
-                  : 'Additional sweeps & custom files'}
+            <CollapsibleTrigger className="min-h-10 px-2 py-2.5 text-sm hover:bg-brand/[0.05]">
+              <span className="flex min-w-0 items-center gap-2">
+                <span>Optional Datasets</span>
+                <span className="font-mono text-xs text-muted-foreground tabular-nums">
+                  {optionalLoadedCount > 0
+                    ? `${optionalLoadedCount} loaded`
+                    : 'Additional sweeps & custom files'}
+                </span>
               </span>
-            </span>
-            <ChevronDown
-              className={cn(
-                'h-4 w-4 shrink-0 text-muted-foreground transition-transform duration-150 motion-reduce:transition-none',
-                optionalOpen && 'rotate-180'
-              )}
-            />
-          </button>
-
-          {optionalOpen && (
-            <div className="mt-2" id="onboarding-optional-datasets">
+            </CollapsibleTrigger>
+            <CollapsiblePanel className="[&>div]:space-y-0 [&>div]:px-0 [&>div]:pt-1 [&>div]:pb-0">
               <LinearUploadChecklist compact mode="optional" />
-            </div>
-          )}
+            </CollapsiblePanel>
+          </CollapsibleRoot>
         </div>
 
-        <div className="mt-4">
+        <div className="mt-4 [&_[role=button]]:rounded-none [&_[role=button]]:border-x-0 [&_[role=button]]:border-y">
           <FolderDropUpload
             key={`gate-drop-${uploadResetKey}`}
             compact
@@ -213,13 +210,13 @@ export function OnboardingGateView() {
         </div>
 
         {unredirectedErrors.length > 0 && (
-          <div
-            className="mt-4 flex items-start justify-between gap-2 rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-2.5 text-xs text-destructive-ink"
-            role="alert"
+          <Alert
+            className="mt-4 items-center border-destructive/40 bg-destructive/10 px-3.5 py-2.5 text-sm text-destructive-ink"
+            icon={<AlertTriangle className="h-4 w-4" />}
+            variant="destructive"
           >
-            <div className="flex min-w-0 items-start gap-2">
-              <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-              <div className="min-w-0 break-words">
+            <div className="flex items-center justify-between gap-2">
+              <div className="min-w-0 break-words text-sm text-destructive-ink">
                 <span className="font-mono font-medium break-all">
                   {unredirectedErrors[0].fileName}
                 </span>
@@ -228,22 +225,24 @@ export function OnboardingGateView() {
                   : ''}
                 : {unredirectedErrors[0].message}
               </div>
+              <SmoothButton
+                aria-label="Dismiss error"
+                className="size-9 shrink-0 text-destructive-ink hover:bg-destructive/15 hover:text-destructive-ink"
+                onClick={dismissSchemaErrors}
+                size="icon-sm"
+                type="button"
+                variant="ghost"
+              >
+                <X className="h-4 w-4" />
+              </SmoothButton>
             </div>
-            <button
-              aria-label="Dismiss error"
-              className="inline-flex min-h-7 min-w-7 shrink-0 cursor-pointer items-center justify-center rounded-md text-destructive-ink transition-colors hover:bg-destructive/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-              onClick={dismissSchemaErrors}
-              type="button"
-            >
-              <X className="h-3.5 w-3.5" />
-            </button>
-          </div>
+          </Alert>
         )}
 
         <div className="mt-6 flex flex-col gap-3 border-t border-border/80 pt-5 sm:flex-row sm:items-center sm:justify-between">
           <p
             className={cn(
-              'text-pretty text-xs sm:text-sm',
+              'text-pretty text-sm',
               isCoreReady ? 'font-medium text-green-ink' : 'text-muted-foreground'
             )}
           >

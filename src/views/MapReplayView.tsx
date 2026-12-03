@@ -14,15 +14,27 @@ import maplibreWorkerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&ur
 setWorkerUrl(maplibreWorkerUrl);
 import {
   AlertTriangle,
+  Compass,
+  GitFork,
+  Globe,
+  Layers,
   RotateCcw,
   Wifi,
   WifiOff,
   X,
 } from 'lucide-react';
-import { MapLayersPopover } from '@/components/map/MapLayersPopover';
 import { MapLegend } from '@/components/map/MapLegend';
-import { PartitionsPopover } from '@/components/map/PartitionsPopover';
 import { SensorInspector } from '@/components/map/SensorInspector';
+import Alert from '@/components/smoothui/alert';
+import ExpandableNavbar, { type ExpandableNavbarItem } from '@/components/smoothui/expandable-navbar';
+import SmoothButton from '@/components/smoothui/smooth-button';
+import Switch from '@/components/smoothui/switch';
+import { ToggleGroupItem, ToggleGroupRoot } from '@/components/smoothui/toggle-group';
+
+function fmtNum(value: unknown, digits = 0, suffix = ''): string {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return 'null';
+  return `${value.toFixed(digits)}${suffix}`;
+}
 import {
   buildCorridorMarkers,
   buildCorridorPillarsGeoJson,
@@ -67,6 +79,7 @@ export function MapReplayView() {
   const markersRef = useRef<Marker[]>([]);
   const appliedStyleKeyRef = useRef<string | null>(null);
   const [hudTopPx, setHudTopPx] = useState<number | null>(null);
+  const [openNavId, setOpenNavId] = useState<string | null>(null);
 
   const basemapGeoJson = useMemo(() => getOfflineBasemapGeoJson(), []);
 
@@ -467,7 +480,9 @@ export function MapReplayView() {
     if (activeView !== 'map-replay') return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key !== 'Escape') return;
-      if (selectedSensorId !== null) {
+      if (openNavId !== null) {
+        setOpenNavId(null);
+      } else if (selectedSensorId !== null) {
         selectSensor(null);
       } else if (selectedClient !== null) {
         selectClient(null);
@@ -475,7 +490,7 @@ export function MapReplayView() {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [activeView, selectedSensorId, selectedClient, selectSensor, selectClient]);
+  }, [activeView, openNavId, selectedSensorId, selectedClient, selectSensor, selectClient]);
 
   const handleJumpToSensor = (sensorId: string) => {
     selectSensor(sensorId);
@@ -497,6 +512,7 @@ export function MapReplayView() {
   };
 
   const handleResetView = () => {
+    setOpenNavId(null);
     mapInstanceRef.current?.easeTo({
       center: SAN_DIEGO_VIEW.center,
       zoom: SAN_DIEGO_VIEW.zoom,
@@ -505,6 +521,168 @@ export function MapReplayView() {
       duration: 500,
     });
   };
+
+  const partitionEntries = useMemo(
+    () =>
+      partitionsCompare
+        ? Object.entries(partitionsCompare).sort(([a], [b]) => a.localeCompare(b))
+        : [],
+    [partitionsCompare],
+  );
+
+  const isOffline = mapMode === 'offline';
+
+  const navItems: ExpandableNavbarItem[] = [
+    {
+      id: 'layers',
+      label: 'Layers',
+      icon: <Layers className="h-4 w-4 text-brand" />,
+      panel: (
+        <div>
+          <h4 className="pb-2.5 text-xs font-semibold tracking-wide text-muted-foreground uppercase">
+            Map Layers &amp; Camera
+          </h4>
+          <div className="divide-y divide-border/60 border-t border-border/60">
+            <div className="flex flex-wrap items-center justify-between gap-2 py-2.5">
+              <span className="inline-flex items-center gap-2 text-sm font-medium text-foreground">
+                <Compass className="h-4 w-4 text-muted-foreground" />
+                Projection
+              </span>
+              <ToggleGroupRoot
+                aria-label="Map projection"
+                onValueChange={(values) => {
+                  const next = values[0];
+                  if (next === '2.5d') setPitch25D(true);
+                  else if (next === '2d') setPitch25D(false);
+                }}
+                type="single"
+                value={[pitch25D ? '2.5d' : '2d']}
+              >
+                <ToggleGroupItem className="h-9 px-3 text-sm" value="2.5d">
+                  2.5D (45°)
+                </ToggleGroupItem>
+                <ToggleGroupItem className="h-9 px-3 text-sm" value="2d">
+                  2D (0°)
+                </ToggleGroupItem>
+              </ToggleGroupRoot>
+            </div>
+
+            <label className="flex min-h-10 cursor-pointer items-center justify-between gap-3 py-2.5 text-sm">
+              <span className="font-medium text-foreground">2.5D Flow Pillars</span>
+              <Switch
+                aria-label="2.5D Flow Pillars"
+                checked={showFlowPillars}
+                onCheckedChange={setShowFlowPillars}
+              />
+            </label>
+
+            <div className="pt-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="inline-flex items-center gap-2 text-sm font-medium text-foreground">
+                  <Globe className="h-4 w-4 text-muted-foreground" />
+                  Carto Basemap
+                </span>
+                {isOffline && (
+                  <span className="text-xs text-muted-foreground">Online only</span>
+                )}
+              </div>
+
+              <ToggleGroupRoot
+                aria-label="Carto Basemap style"
+                className="mt-2 grid w-full grid-cols-2"
+                disabled={isOffline}
+                onValueChange={(values) => {
+                  const next = values[0];
+                  if (next === 'auto' || next === 'voyager') {
+                    setCartoStyle(next);
+                  }
+                }}
+                type="single"
+                value={[cartoStyle]}
+              >
+                <ToggleGroupItem className="h-9 text-sm" disabled={isOffline} value="auto">
+                  {theme === 'dark' ? 'Dark Matter' : 'Positron'}
+                </ToggleGroupItem>
+                <ToggleGroupItem className="h-9 text-sm" disabled={isOffline} value="voyager">
+                  Voyager
+                </ToggleGroupItem>
+              </ToggleGroupRoot>
+            </div>
+          </div>
+        </div>
+      ),
+    },
+    {
+      id: 'partitions',
+      label: 'Partitions',
+      icon: <GitFork className="h-4 w-4 text-brand" />,
+      panel: (
+        <div>
+          <div className="flex items-center justify-between gap-2 pb-2.5">
+            <h4 className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">
+              Spatial Partition Comparison
+            </h4>
+            <span className="font-mono text-xs text-muted-foreground tabular-nums">
+              {partitionEntries.length > 0
+                ? `${partitionEntries.length} schemes`
+                : 'Optional dataset'}
+            </span>
+          </div>
+
+          {partitionEntries.length === 0 ? (
+            <p className="border-t border-border/60 pt-2.5 text-sm text-muted-foreground">
+              Upload <span className="font-mono text-foreground">partitions_compare.json</span>{' '}
+              via <span className="font-medium text-foreground">Data &amp; Control</span> to
+              compare loaded Client partitioning schemes.
+            </p>
+          ) : (
+            <div className="max-h-72 overflow-x-auto overflow-y-auto border-t border-border/60 pt-2">
+              <table className="w-full text-left text-sm">
+                <thead>
+                  <tr className="border-b border-border/60 text-xs text-muted-foreground">
+                    <th className="py-1.5 pr-2 font-medium">Partition</th>
+                    <th className="px-1.5 py-1.5 text-right font-medium">Clients</th>
+                    <th className="px-1.5 py-1.5 text-right font-medium">Min / Med / Max</th>
+                    <th className="px-1.5 py-1.5 text-right font-medium">Ratio</th>
+                    <th className="py-1.5 pl-1.5 text-right font-medium">Gini</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-border/40 font-mono text-sm tabular-nums">
+                  {partitionEntries.map(([scheme, row]) => {
+                    const isDefault = scheme === 'P-A';
+                    return (
+                      <tr
+                        key={scheme}
+                        className={cn(isDefault && 'bg-brand/10 font-semibold text-foreground')}
+                      >
+                        <td className="py-2 pr-2 whitespace-nowrap">
+                          {scheme}
+                          {isDefault && (
+                            <span className="ml-1.5 font-sans text-xs font-medium text-brand">
+                              baseline
+                            </span>
+                          )}
+                        </td>
+                        <td className="px-1.5 py-2 text-right">{fmtNum(row.clients, 0)}</td>
+                        <td className="px-1.5 py-2 text-right whitespace-nowrap text-muted-foreground">
+                          {fmtNum(row.size_min, 0)} / {fmtNum(row.size_median, 0)} /{' '}
+                          {fmtNum(row.size_max, 0)}
+                        </td>
+                        <td className="px-1.5 py-2 text-right">
+                          {fmtNum(row.size_ratio_max_over_min, 1, '×')}
+                        </td>
+                        <td className="py-2 pl-1.5 text-right">{fmtNum(row.gini, 3)}</td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      ),
+    },
+  ];
 
   if (!sensorsGeojson) return null;
 
@@ -538,24 +716,24 @@ export function MapReplayView() {
       {/* Top HUD Overlays (dynamically cleared below TopNav and active FaultBanner) */}
       <div
         className={cn(
-          'pointer-events-none absolute inset-x-0 z-20 flex flex-wrap items-start justify-between gap-2 px-3 transition-all sm:gap-3 sm:px-5',
+          'pointer-events-none absolute inset-x-0 z-30 flex flex-wrap items-start justify-between gap-2 px-3 transition-all sm:gap-3 sm:px-5',
           hudTopPx === null && (activeFault ? 'top-[196px] md:top-[132px]' : 'top-[140px] md:top-[76px]'),
         )}
         style={hudTopPx !== null ? { top: `${hudTopPx}px` } : undefined}
       >
         {/* Top-left Status & Mode Chip */}
         <div className="pointer-events-auto flex max-w-full flex-col gap-2">
-          <div className="flex flex-wrap items-center gap-2 rounded-xl border border-border/80 bg-card/90 px-3 py-1.5 text-xs shadow-lg backdrop-blur-md sm:gap-2.5 sm:px-3.5 sm:py-2">
+          <div className="flex min-h-10 flex-wrap items-center gap-x-2.5 gap-y-1 rounded-xl border border-border/80 bg-card/90 px-3.5 py-1.5 text-sm shadow-lg backdrop-blur-md">
             <span className="font-semibold text-foreground">
               San Diego<span className="hidden sm:inline"> PeMS Network</span>
             </span>
-            <span className="font-mono text-muted-foreground tabular-nums">
+            <span className="font-mono text-sm text-muted-foreground tabular-nums">
               {totalSensors.toLocaleString()} Sensors · {clientSummaries.length} Clients
               <span className="hidden sm:inline"> · {corridorMarkers.length} Corridors</span>
             </span>
             <span
               className={cn(
-                'inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium',
+                'inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-medium',
                 mapMode === 'offline'
                   ? 'bg-emerald-500/15 text-green-ink'
                   : 'bg-brand/12 text-brand',
@@ -563,12 +741,12 @@ export function MapReplayView() {
             >
               {mapMode === 'offline' ? (
                 <>
-                  <WifiOff className="h-3 w-3" />
+                  <WifiOff className="h-3.5 w-3.5" />
                   Offline Vector
                 </>
               ) : (
                 <>
-                  <Wifi className="h-3 w-3" />
+                  <Wifi className="h-3.5 w-3.5" />
                   Online Carto
                 </>
               )}
@@ -576,58 +754,58 @@ export function MapReplayView() {
           </div>
 
           {mapAutoOfflineReason && (
-            <div
-              className="flex items-center gap-2 rounded-lg border border-amber/40 bg-amber/12 px-3 py-1.5 text-xs text-amber-ink shadow-md backdrop-blur-md"
+            <Alert
+              className="items-center rounded-xl border-amber/40 bg-card/92 py-2 pr-2 shadow-md backdrop-blur-md"
+              icon={<AlertTriangle className="h-4 w-4 text-amber-ink" />}
               role="status"
+              variant="warning"
             >
-              <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-amber-ink" />
-              <span className="font-medium text-foreground">{mapAutoOfflineReason}</span>
-              <button
-                aria-label="Dismiss offline notice"
-                className="ml-1 inline-flex h-5 w-5 cursor-pointer items-center justify-center rounded text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                onClick={dismissAutoOfflineReason}
-                type="button"
-              >
-                <X className="h-3.5 w-3.5" />
-              </button>
-            </div>
+              <div className="flex items-center justify-between gap-2 text-sm text-foreground">
+                <span className="font-medium">{mapAutoOfflineReason}</span>
+                <SmoothButton
+                  aria-label="Dismiss offline notice"
+                  className="h-9 w-9 shrink-0 text-muted-foreground hover:text-foreground"
+                  onClick={dismissAutoOfflineReason}
+                  size="icon-sm"
+                  type="button"
+                  variant="ghost"
+                >
+                  <X className="h-4 w-4" />
+                </SmoothButton>
+              </div>
+            </Alert>
           )}
         </div>
 
-        {/* Top-right Map Control Strip (distilled to <= 3 primary controls) */}
-        <div
-          aria-label="Map view controls"
-          className="pointer-events-auto flex items-center gap-1.5"
-        >
-          <MapLayersPopover
-            cartoStyle={cartoStyle}
-            mapMode={mapMode}
-            onSetCartoStyle={setCartoStyle}
-            onSetPitch25D={setPitch25D}
-            onSetShowFlowPillars={setShowFlowPillars}
-            pitch25D={pitch25D}
-            showFlowPillars={showFlowPillars}
-            theme={theme}
+        {/* Top-right Map Control Strip (distilled to <= 3 primary controls via ExpandableNavbar) */}
+        <div className="pointer-events-auto ml-auto max-w-full">
+          <ExpandableNavbar
+            actions={
+              <SmoothButton
+                aria-label="Reset camera to San Diego"
+                className="h-10 rounded-xl px-2.5 text-sm font-medium text-foreground hover:bg-muted/80 sm:px-3"
+                onClick={handleResetView}
+                title="Reset camera to San Diego"
+                type="button"
+                variant="ghost"
+              >
+                <RotateCcw className="h-4 w-4 text-brand" />
+                <span>Reset View</span>
+              </SmoothButton>
+            }
+            ariaLabel="Map view controls"
+            items={navItems}
+            onOpenChange={setOpenNavId}
+            openId={openNavId}
+            openOnHover={false}
+            width="min(420px, calc(100vw - 24px))"
           />
-
-          <PartitionsPopover partitions={partitionsCompare} />
-
-          <button
-            aria-label="Reset camera to San Diego"
-            className="inline-flex h-8 cursor-pointer items-center gap-1 rounded-lg border border-border/80 bg-card/90 px-2.5 text-xs font-medium text-foreground shadow-sm backdrop-blur-md hover:bg-muted/80"
-            onClick={handleResetView}
-            title="Reset camera to San Diego"
-            type="button"
-          >
-            <RotateCcw className="h-3.5 w-3.5" />
-            Reset View
-          </button>
         </div>
       </div>
 
       {/* Bottom Overlays: Collapsible Client Legend (left) + Spatial Inspector (right, clear of NavigationControl on mobile) */}
       <div className="pointer-events-none absolute inset-x-0 bottom-4 z-20 flex flex-col items-start gap-2.5 px-3 sm:flex-row sm:flex-wrap sm:items-end sm:justify-between sm:gap-3 sm:px-5">
-        <div className="ml-11">
+        <div className="order-2 ml-11 sm:order-1">
           <MapLegend
             corridorCount={corridorMarkers.length}
             onSelectClient={selectClient}
@@ -639,7 +817,7 @@ export function MapReplayView() {
           />
         </div>
 
-        <div className="ml-11 sm:ml-0 flex flex-col items-end gap-1.5">
+        <div className="order-1 flex flex-col items-end gap-1.5 self-end sm:order-2">
           <SensorInspector
             clientSummary={selectedClientSummary}
             isClientIsolated={selectedClient !== null}

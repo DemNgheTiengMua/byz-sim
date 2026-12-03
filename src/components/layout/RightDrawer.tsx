@@ -12,10 +12,12 @@ import {
   X,
 } from 'lucide-react';
 import { motion, useReducedMotion } from 'motion/react';
+import Alert from '@/components/smoothui/alert';
+import Kbd from '@/components/smoothui/kbd';
 import MorphToggle from '@/components/smoothui/morph-toggle';
+import SmoothButton from '@/components/smoothui/smooth-button';
 import ThemeToggle from '@/components/smoothui/theme-toggle';
 import { Badge } from '@/components/ui/badge';
-import { Button } from '@/components/ui/button';
 import {
   Sheet,
   SheetClose,
@@ -286,7 +288,7 @@ export function RightDrawer() {
               <SlidersHorizontal className="h-4 w-4" />
             </div>
             <div className="min-w-0">
-              <SheetTitle className="truncate font-display text-sm font-bold tracking-tight text-foreground">
+              <SheetTitle className="truncate font-display text-base font-bold tracking-tight text-foreground">
                 Workspace Control
               </SheetTitle>
               <SheetDescription className="truncate font-mono text-xs text-muted-foreground tabular-nums">
@@ -296,14 +298,14 @@ export function RightDrawer() {
             </div>
           </div>
           <div className="flex shrink-0 items-center gap-1.5">
-            <span className="hidden rounded border border-border/80 bg-background/70 px-1.5 py-0.5 font-mono text-xs text-muted-foreground sm:inline-block">
+            <Kbd className="hidden h-6 px-2 font-mono text-xs sm:inline-flex">
               Ctrl+.
-            </span>
+            </Kbd>
             <SheetClose
               render={
-                <Button
+                <SmoothButton
                   aria-label="Close Data & Control drawer"
-                  className="h-9 w-9 shrink-0 rounded-lg text-muted-foreground transition-colors hover:bg-brand/12 hover:text-brand"
+                  className="size-10 shrink-0 rounded-lg text-muted-foreground transition-colors hover:bg-brand/12 hover:text-brand"
                   size="icon"
                   title="Collapse panel (Esc or Ctrl+.)"
                   type="button"
@@ -334,7 +336,7 @@ export function RightDrawer() {
                   aria-controls={`drawer-panel-${tab.id}`}
                   aria-selected={isActive}
                   className={cn(
-                    'relative z-10 flex min-h-9 cursor-pointer items-center justify-center gap-1.5 rounded-full px-3 py-1.5 font-display text-xs font-semibold transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:text-sm',
+                    'relative z-10 flex min-h-10 cursor-pointer items-center justify-center gap-1.5 rounded-full px-3 py-1.5 font-display text-sm font-semibold transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
                     isActive
                       ? 'text-on-brand'
                       : 'text-muted-foreground hover:bg-brand/10 hover:text-foreground'
@@ -384,18 +386,20 @@ export function RightDrawer() {
                   role="alert"
                 >
                   <div className="flex items-center justify-between gap-2">
-                    <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-destructive-ink">
-                      <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
+                    <span className="inline-flex items-center gap-1.5 text-sm font-semibold text-destructive-ink">
+                      <AlertTriangle className="h-4 w-4 shrink-0" />
                       Schema Errors ({schemaErrors.length})
                     </span>
-                    <button
+                    <SmoothButton
                       aria-label="Dismiss schema errors"
-                      className="inline-flex h-8 w-8 items-center justify-center rounded-md text-destructive-ink/80 transition-colors hover:bg-destructive/15 hover:text-destructive-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                      className="size-9 text-destructive-ink/80 hover:bg-destructive/15 hover:text-destructive-ink"
                       onClick={dismissSchemaErrors}
+                      size="icon-sm"
                       type="button"
+                      variant="ghost"
                     >
-                      <X className="h-3.5 w-3.5" />
-                    </button>
+                      <X className="h-4 w-4" />
+                    </SmoothButton>
                   </div>
                   <ul className="max-h-60 space-y-1.5 overflow-y-auto pr-1 text-xs">
                     {visibleSchemaErrors.map((err, idx) => (
@@ -432,7 +436,7 @@ export function RightDrawer() {
                 />
 
                 {(skippedNonDataCount > 0 || ignoredAuxiliaryFiles.length > 0) && (
-                  <div className="flex flex-wrap gap-1.5 text-[11px] text-muted-foreground">
+                  <div className="flex flex-wrap gap-1.5 text-xs text-muted-foreground">
                     {skippedNonDataCount > 0 && (
                       <span className="rounded-md border border-border/70 bg-background/70 px-2 py-0.5 font-mono tabular-nums">
                         Skipped {skippedNonDataCount} non-data
@@ -451,7 +455,7 @@ export function RightDrawer() {
               <div className="space-y-5">
                 <section className="space-y-2.5">
                   <div className="flex items-center justify-between gap-2">
-                    <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                    <h3 className="text-sm font-semibold uppercase tracking-wider text-muted-foreground">
                       Dataset Slots
                     </h3>
                     <span className="font-mono text-xs text-muted-foreground tabular-nums">
@@ -477,7 +481,7 @@ export function RightDrawer() {
               transition={{ duration: 0.18, ease: PANEL_EASE }}
             >
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                <h3 className="text-sm font-semibold uppercase tracking-wider text-muted-foreground">
                   Publication Export Pipeline
                 </h3>
                 <Badge
@@ -492,32 +496,28 @@ export function RightDrawer() {
               </div>
 
               {activeFault && (
-                <div
-                  className="space-y-2.5 rounded-xl border border-destructive/50 bg-destructive/10 p-4 text-xs text-destructive-ink"
-                  role="alert"
+                <Alert
+                  className="rounded-xl border-destructive/50 bg-destructive/10 p-4 text-sm text-destructive-ink"
+                  icon={<AlertTriangle className="h-4 w-4" />}
+                  title={`Export Locked during active Fault Simulation (${activeFault})`}
+                  variant="destructive"
                 >
-                  <div className="flex items-start gap-2">
-                    <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
-                    <div className="min-w-0 space-y-1">
-                      <p className="font-semibold">
-                        Export Locked during active Fault Simulation ({activeFault})
-                      </p>
-                      <p className="text-muted-foreground">
-                        Reset working data to clean verified state before exporting publication
-                        figures or .data.json sidecars.
-                      </p>
-                    </div>
+                  <div className="space-y-3">
+                    <p className="text-sm text-muted-foreground">
+                      Reset working data to clean verified state before exporting publication
+                      figures or .data.json sidecars.
+                    </p>
+                    <SmoothButton
+                      className="h-9 px-3.5 text-sm"
+                      onClick={resetToCleanState}
+                      size="sm"
+                      type="button"
+                      variant="destructive"
+                    >
+                      Reset to Clean State
+                    </SmoothButton>
                   </div>
-                  <Button
-                    className="h-8"
-                    onClick={resetToCleanState}
-                    size="sm"
-                    type="button"
-                    variant="destructive"
-                  >
-                    Reset to Clean State
-                  </Button>
-                </div>
+                </Alert>
               )}
 
               <div className="divide-y divide-border/70 overflow-hidden rounded-xl border border-border/80 bg-background/60">
@@ -576,7 +576,7 @@ export function RightDrawer() {
                   <ThemeToggle
                     onThemeChange={(next) => setTheme(next === 'light' ? 'light' : 'dark')}
                     showSystem={false}
-                    size="sm"
+                    size="md"
                     theme={theme}
                     variant="pill"
                   />
@@ -630,41 +630,41 @@ export function RightDrawer() {
                 </div>
                 {confirmClearAll ? (
                   <div aria-label="Confirm clearing workspace data" className="flex shrink-0 items-center gap-2" role="group">
-                    <Button
-                      className="min-h-9"
+                    <SmoothButton
+                      className="h-9 px-3.5 text-sm hover:bg-muted hover:text-foreground"
                       onClick={() => setConfirmClearAll(false)}
                       size="sm"
                       type="button"
                       variant="outline"
                     >
                       Cancel
-                    </Button>
-                    <Button
-                      className="min-h-9 gap-1.5"
+                    </SmoothButton>
+                    <SmoothButton
+                      className="h-9 gap-1.5 px-3.5 text-sm"
                       onClick={() => {
                         setConfirmClearAll(false);
                         clearAllData();
                       }}
+                      prefix={<Trash2 className="h-4 w-4" />}
                       size="sm"
                       type="button"
                       variant="destructive"
                     >
-                      <Trash2 className="h-3.5 w-3.5" />
                       Confirm Clear ({totalLoadedCount})
-                    </Button>
+                    </SmoothButton>
                   </div>
                 ) : (
-                  <Button
-                    className="min-h-9 shrink-0 gap-2"
+                  <SmoothButton
+                    className="h-9 shrink-0 gap-2 px-3.5 text-sm"
                     disabled={totalLoadedCount === 0}
                     onClick={() => setConfirmClearAll(true)}
+                    prefix={<Trash2 className="h-4 w-4" />}
                     size="sm"
                     type="button"
                     variant="destructive"
                   >
-                    <Trash2 className="h-3.5 w-3.5" />
                     Clear All
-                  </Button>
+                  </SmoothButton>
                 )}
               </div>
             </motion.div>

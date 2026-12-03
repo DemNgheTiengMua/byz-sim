@@ -10,7 +10,8 @@ import {
   X,
 } from 'lucide-react';
 import { motion, useReducedMotion } from 'motion/react';
-import { Button } from '@/components/ui/button';
+import Alert from '@/components/smoothui/alert';
+import SmoothButton from '@/components/smoothui/smooth-button';
 import { CORE_REQUIRED_KEYS, UPLOAD_SLOTS } from '@/core/constants';
 import {
   extractFilesFromDataTransfer,
@@ -112,6 +113,28 @@ function isSlotRelevantToView(slot: UploadSlotSpec, viewId: ViewId): boolean {
     slot.requiredForViews.includes(viewId) ||
     Boolean(slot.anyOfGroupForViews?.[viewId]) ||
     slot.optionalForViews.includes(viewId)
+  );
+}
+
+function RemoveFileButton({
+  fileName,
+  onRemove,
+}: {
+  fileName: string;
+  onRemove: () => void;
+}) {
+  return (
+    <SmoothButton
+      aria-label={`Remove ${fileName}`}
+      className="h-9 shrink-0 gap-1.5 border-destructive/35 bg-destructive/10 px-3 text-sm font-medium text-destructive-ink hover:border-destructive/65 hover:bg-destructive/20 hover:text-destructive-ink"
+      onClick={onRemove}
+      prefix={<Trash2 className="h-4 w-4" />}
+      size="sm"
+      type="button"
+      variant="outline"
+    >
+      Remove
+    </SmoothButton>
   );
 }
 
@@ -267,7 +290,7 @@ function SlotRow({
               <span className="text-sm font-semibold text-foreground">{slot.title}</span>
               <span
                 className={cn(
-                  'inline-flex items-center rounded-full px-2 py-0.5 text-[11px] font-medium',
+                  'inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium',
                   tag.tone === 'required' &&
                     'bg-brand/10 text-brand-secondary dark:bg-brand/15 dark:text-brand-ink',
                   tag.tone === 'anyof' &&
@@ -278,7 +301,7 @@ function SlotRow({
               >
                 {tag.label}
               </span>
-              <span className="font-mono text-[11px] text-muted-foreground">
+              <span className="font-mono text-xs text-muted-foreground">
                 {slot.acceptedFormat}
               </span>
             </div>
@@ -312,15 +335,10 @@ function SlotRow({
                     </div>
 
                     {loadedEntries.length > 1 && (
-                      <button
-                        aria-label={`Remove ${entry.fileName}`}
-                        className="inline-flex min-h-8 shrink-0 cursor-pointer items-center gap-1 rounded-md border border-destructive/35 bg-destructive/10 px-2 text-xs font-medium text-destructive-ink transition-colors hover:border-destructive/65 hover:bg-destructive/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                        onClick={() => onRemoveTyped(entry)}
-                        type="button"
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
-                        <span>Remove</span>
-                      </button>
+                      <RemoveFileButton
+                        fileName={entry.fileName}
+                        onRemove={() => onRemoveTyped(entry)}
+                      />
                     )}
                   </li>
                 ))}
@@ -350,15 +368,10 @@ function SlotRow({
                       </span>
                     </div>
 
-                    <button
-                      aria-label={`Remove ${csv.fileName}`}
-                      className="inline-flex min-h-8 shrink-0 cursor-pointer items-center gap-1 rounded-md border border-destructive/35 bg-destructive/10 px-2 text-xs font-medium text-destructive-ink transition-colors hover:border-destructive/65 hover:bg-destructive/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                      onClick={() => onRemoveCustom('csv', csv.id)}
-                      type="button"
-                    >
-                      <Trash2 className="h-3.5 w-3.5" />
-                      <span>Remove</span>
-                    </button>
+                    <RemoveFileButton
+                      fileName={csv.fileName}
+                      onRemove={() => onRemoveCustom('csv', csv.id)}
+                    />
                   </li>
                 ))}
                 {customJsons.map((json) => (
@@ -382,58 +395,55 @@ function SlotRow({
                       </span>
                     </div>
 
-                    <button
-                      aria-label={`Remove ${json.fileName}`}
-                      className="inline-flex min-h-8 shrink-0 cursor-pointer items-center gap-1 rounded-md border border-destructive/35 bg-destructive/10 px-2 text-xs font-medium text-destructive-ink transition-colors hover:border-destructive/65 hover:bg-destructive/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                      onClick={() => onRemoveCustom('json', json.id)}
-                      type="button"
-                    >
-                      <Trash2 className="h-3.5 w-3.5" />
-                      <span>Remove</span>
-                    </button>
+                    <RemoveFileButton
+                      fileName={json.fileName}
+                      onRemove={() => onRemoveCustom('json', json.id)}
+                    />
                   </li>
                 ))}
               </ul>
             )}
 
             {slotMistake && (
-              <div
-                className="mt-2 space-y-2 rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-2.5 text-xs"
-                role="alert"
+              <Alert
+                className="mt-2 border-destructive/40 bg-destructive/10 px-3.5 py-3 text-destructive-ink"
+                icon={<AlertTriangle className="h-4 w-4" />}
+                variant="destructive"
               >
-                <div className="flex items-start gap-2 text-destructive-ink">
-                  <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-                  <div className="min-w-0 flex-1 break-words">
+                <div className="space-y-2.5">
+                  <div className="min-w-0 break-words text-sm text-destructive-ink">
                     <span className="font-mono font-medium break-all">
                       {slotMistake.file.name}
                     </span>
                     : {slotMistake.message}
                   </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <SmoothButton
+                      className="h-9 gap-1.5 px-3.5 text-sm font-medium"
+                      disabled={isIngesting}
+                      onClick={() => void onAcceptSuggestedSlot()}
+                      prefix={<ArrowRight className="h-4 w-4" />}
+                      size="sm"
+                      type="button"
+                      variant="default"
+                    >
+                      Move to {slotMistake.suggestedSlotTitle}
+                    </SmoothButton>
+                    <SmoothButton
+                      aria-label="Dismiss slot suggestion"
+                      className="h-9 gap-1.5 px-3 text-sm font-medium text-muted-foreground hover:bg-background/60 hover:text-foreground"
+                      disabled={isIngesting}
+                      onClick={onDismissSlotMistake}
+                      prefix={<X className="h-4 w-4" />}
+                      size="sm"
+                      type="button"
+                      variant="ghost"
+                    >
+                      Dismiss
+                    </SmoothButton>
+                  </div>
                 </div>
-                <div className="flex flex-wrap items-center gap-2 pl-5.5">
-                  <Button
-                    className="min-h-8 gap-1.5 px-2.5 text-xs font-medium"
-                    disabled={isIngesting}
-                    onClick={() => void onAcceptSuggestedSlot()}
-                    size="sm"
-                    type="button"
-                    variant="default"
-                  >
-                    <ArrowRight className="h-3.5 w-3.5" />
-                    <span>Move to {slotMistake.suggestedSlotTitle}</span>
-                  </Button>
-                  <button
-                    aria-label="Dismiss slot suggestion"
-                    className="inline-flex min-h-8 cursor-pointer items-center gap-1 rounded-md px-2 text-xs font-medium text-muted-foreground transition-colors hover:bg-background/60 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                    disabled={isIngesting}
-                    onClick={onDismissSlotMistake}
-                    type="button"
-                  >
-                    <X className="h-3.5 w-3.5" />
-                    <span>Dismiss</span>
-                  </button>
-                </div>
-              </div>
+              </Alert>
             )}
           </div>
         </div>
@@ -451,36 +461,41 @@ function SlotRow({
             tabIndex={-1}
             type="file"
           />
-          <Button
-            className="min-h-9 gap-1.5 px-3 text-xs font-medium"
+          <SmoothButton
+            className={cn(
+              'h-9 gap-1.5 px-3.5 text-sm font-medium',
+              isSatisfied && 'hover:bg-muted hover:text-foreground'
+            )}
             disabled={isIngesting}
             onClick={() => inputRef.current?.click()}
+            prefix={
+              isCustomSlot && isSatisfied ? (
+                <Plus className="h-4 w-4" />
+              ) : isSatisfied && slot.acceptKeys.length <= 1 ? (
+                <RefreshCw className="h-4 w-4" />
+              ) : (
+                <Upload className="h-4 w-4" />
+              )
+            }
             size="sm"
             type="button"
             variant={isSatisfied ? 'outline' : 'default'}
           >
-            {isCustomSlot && isSatisfied ? (
-              <Plus className="h-3.5 w-3.5" />
-            ) : isSatisfied && slot.acceptKeys.length <= 1 ? (
-              <RefreshCw className="h-3.5 w-3.5" />
-            ) : (
-              <Upload className="h-3.5 w-3.5" />
-            )}
-            <span>{buttonLabel}</span>
-          </Button>
+            {buttonLabel}
+          </SmoothButton>
           {!isCustomSlot && loadedEntries.length === 1 && (
-            <Button
+            <SmoothButton
               aria-label={`Remove ${loadedEntries[0].fileName}`}
-              className="h-9 w-9 shrink-0 border-destructive/35 bg-destructive/10 text-destructive-ink hover:border-destructive/65 hover:bg-destructive/20 hover:text-destructive-ink"
+              className="size-9 shrink-0 border-destructive/35 bg-destructive/10 text-destructive-ink hover:border-destructive/65 hover:bg-destructive/20 hover:text-destructive-ink"
               disabled={isIngesting}
               onClick={() => onRemoveTyped(loadedEntries[0])}
-              size="icon"
+              size="icon-sm"
               title={`Remove ${loadedEntries[0].fileName}`}
               type="button"
               variant="outline"
             >
-              <Trash2 className="h-3.5 w-3.5" />
-            </Button>
+              <Trash2 className="h-4 w-4" />
+            </SmoothButton>
           )}
         </div>
       </div>
@@ -580,7 +595,7 @@ export function LinearUploadChecklist({
     return (
       <div className="space-y-2.5">
         <div className="flex items-center justify-between gap-2">
-          <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+          <p className="text-sm font-semibold uppercase tracking-wider text-muted-foreground">
             Step-by-step Inputs
           </p>
           <span className="font-mono text-xs font-medium text-muted-foreground tabular-nums">
@@ -619,7 +634,7 @@ export function LinearUploadChecklist({
     <div className="space-y-4">
       {GROUPED_SLOTS.map((group) => (
         <div key={group.title} className="space-y-2">
-          <h4 className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+          <h4 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
             {group.title}
           </h4>
           <div className="divide-y divide-border/70 overflow-hidden rounded-xl border border-border/80 bg-background/55">
