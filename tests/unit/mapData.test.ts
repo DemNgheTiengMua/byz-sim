@@ -8,6 +8,7 @@ import {
   buildMapStyleSpec,
   buildSensorPointsGeoJson,
   buildSortedClients,
+  getCartoRasterTiles,
   getClientSummary,
   getOfflineBasemapGeoJson,
 } from '@/core/mapData';
@@ -153,5 +154,23 @@ describe('Map Data Transforms (TDD Seam 1)', () => {
       const onlineSerialized = JSON.stringify(onlineStyle);
       expect(onlineSerialized).toContain(theme === 'dark' ? 'dark_all' : 'light_all');
     }
+
+    const keyedVoyager = getCartoRasterTiles('light', 'voyager', 'demo_key_123');
+    expect(keyedVoyager[0]).toBe(
+      'https://basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}@2x.png?key=demo_key_123',
+    );
+
+    const keyedOffline = buildMapStyleSpec({
+      mapMode: 'offline',
+      theme: 'dark',
+      cartoStyle: 'voyager',
+      cartoApiKey: 'demo_key_123',
+      basemapGeoJson: basemap,
+      sensorsGeoJson,
+      corridorPolylinesGeoJson,
+      corridorPillarsGeoJson,
+    });
+    expect(JSON.stringify(keyedOffline)).not.toContain('demo_key_123');
+    expect(JSON.stringify(keyedOffline)).not.toMatch(/https?:\/\//i);
   });
 });

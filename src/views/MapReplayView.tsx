@@ -15,6 +15,7 @@ setWorkerUrl(maplibreWorkerUrl);
 import {
   AlertTriangle,
   Compass,
+  Globe,
   Layers,
   Moon,
   RotateCcw,
@@ -47,6 +48,7 @@ export function MapReplayView() {
 
   const theme = useBenchStore((s) => s.theme);
   const mapMode = useBenchStore((s) => s.mapMode);
+  const cartoStyle = useBenchStore((s) => s.cartoStyle);
   const pitch25D = useBenchStore((s) => s.pitch25D);
   const showFlowPillars = useBenchStore((s) => s.showFlowPillars);
   const selectedSensorId = useBenchStore((s) => s.selectedSensorId);
@@ -55,6 +57,7 @@ export function MapReplayView() {
 
   const setTheme = useBenchStore((s) => s.setTheme);
   const setMapMode = useBenchStore((s) => s.setMapMode);
+  const setCartoStyle = useBenchStore((s) => s.setCartoStyle);
   const setPitch25D = useBenchStore((s) => s.setPitch25D);
   const setShowFlowPillars = useBenchStore((s) => s.setShowFlowPillars);
   const selectSensor = useBenchStore((s) => s.selectSensor);
@@ -145,10 +148,11 @@ export function MapReplayView() {
     const container = mapContainerRef.current;
     if (!container || mapInstanceRef.current) return;
 
-    const initialStyleKey = `${mapMode}:${theme}`;
+    const initialStyleKey = `${mapMode}:${theme}:${cartoStyle}`;
     const initialStyle = buildMapStyleSpec({
       mapMode,
       theme,
+      cartoStyle,
       basemapGeoJson,
       sensorsGeoJson: sensorPointsGeoJson,
       corridorPolylinesGeoJson,
@@ -287,13 +291,14 @@ export function MapReplayView() {
     const map = mapInstanceRef.current;
     if (!map) return;
 
-    const styleKey = `${mapMode}:${theme}`;
+    const styleKey = `${mapMode}:${theme}:${cartoStyle}`;
     if (appliedStyleKeyRef.current !== styleKey) {
       appliedStyleKeyRef.current = styleKey;
       map.setStyle(
         buildMapStyleSpec({
           mapMode,
           theme,
+          cartoStyle,
           basemapGeoJson,
           sensorsGeoJson: sensorPointsGeoJson,
           corridorPolylinesGeoJson,
@@ -325,6 +330,7 @@ export function MapReplayView() {
   }, [
     mapMode,
     theme,
+    cartoStyle,
     basemapGeoJson,
     sensorPointsGeoJson,
     corridorPolylinesGeoJson,
@@ -497,6 +503,19 @@ export function MapReplayView() {
               </>
             )}
           </button>
+
+          {mapMode === 'online' && (
+            <button
+              aria-pressed={cartoStyle === 'voyager'}
+              className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg border border-border/80 bg-card/90 px-2.5 text-xs font-medium text-foreground shadow-sm backdrop-blur-md hover:bg-muted/80"
+              onClick={() => setCartoStyle(cartoStyle === 'voyager' ? 'auto' : 'voyager')}
+              title="Toggle Carto Dark Matter / Positron vs Voyager raster basemap"
+              type="button"
+            >
+              <Globe className="h-3.5 w-3.5 text-brand" />
+              {cartoStyle === 'voyager' ? 'Voyager' : theme === 'dark' ? 'Dark Matter' : 'Positron'}
+            </button>
+          )}
 
           <button
             aria-label={`Switch to ${theme === 'dark' ? 'light' : 'dark'} theme`}

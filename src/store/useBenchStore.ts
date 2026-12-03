@@ -14,6 +14,7 @@ import {
 import { auditProseNumbers, evaluateAuditGates } from '@/core/rules';
 import type {
   BenchDataStore,
+  CartoBasemapStyle,
   DatasetKey,
   FaultId,
   GateFinding,
@@ -58,6 +59,7 @@ export interface BenchAppState {
   drawerWidthPx: number;
   theme: ThemeMode;
   mapMode: MapMode;
+  cartoStyle: CartoBasemapStyle;
   pitch25D: boolean;
   selectedSensorId: string | null;
   selectedClient: string | null;
@@ -85,6 +87,7 @@ export interface BenchAppState {
   setDrawerWidthPx: (width: number) => void;
   setTheme: (theme: ThemeMode) => void;
   setMapMode: (mode: MapMode) => void;
+  setCartoStyle: (style: CartoBasemapStyle) => void;
   setPitch25D: (pitch25D: boolean) => void;
   selectSensor: (sensorId: string | null, client?: string | null, corridor?: string | null) => void;
   selectClient: (client: string | null) => void;
@@ -220,6 +223,7 @@ export const useBenchStore = create<BenchAppState>()((set, get) => {
   drawerWidthPx: 440,
   theme: 'dark',
   mapMode: 'online',
+  cartoStyle: 'auto',
   pitch25D: true,
   selectedSensorId: null,
   selectedClient: null,
@@ -382,6 +386,7 @@ export const useBenchStore = create<BenchAppState>()((set, get) => {
   },
   setTheme: (theme) => set({ theme }),
   setMapMode: (mapMode) => set({ mapMode, mapAutoOfflineReason: null }),
+  setCartoStyle: (cartoStyle) => set({ cartoStyle }),
   setPitch25D: (pitch25D) => set({ pitch25D }),
   selectSensor: (selectedSensorId, client, corridor) =>
     set((state) => ({

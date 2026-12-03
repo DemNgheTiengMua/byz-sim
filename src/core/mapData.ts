@@ -10,6 +10,7 @@ import type { StyleSpecification } from 'maplibre-gl';
 import offlineBasemapRaw from '@/assets/san_diego_basemap.geojson?raw';
 import { getClientColor } from '@/core/constants';
 import type {
+  CartoBasemapStyle,
   CorridorStat,
   LocalGainLog,
   MapMode,
@@ -38,6 +39,36 @@ export const CARTO_TILES: Record<ThemeMode, string[]> = {
     'https://c.basemaps.cartocdn.com/light_all/{z}/{x}/{y}@2x.png',
   ],
 };
+
+/** Resolves Carto raster tile templates with optional VITE_CARTO_API_KEY authentication. */
+export function getCartoRasterTiles(
+  theme: ThemeMode,
+  cartoStyle: CartoBasemapStyle = 'auto',
+  apiKey?: string,
+): string[] {
+  const layer =
+    cartoStyle === 'voyager' ? 'voyager' : theme === 'dark' ? 'dark_all' : 'light_all';
+  const resolvedKey = (
+    apiKey ??
+    (import.meta as { env?: Record<string, string | undefined> }).env?.VITE_CARTO_API_KEY ??
+    ''
+  ).trim();
+
+  if (resolvedKey) {
+    return [
+      `https://basemaps.cartocdn.com/rastertiles/${layer}/{z}/{x}/{y}@2x.png?key=${encodeURIComponent(resolvedKey)}`,
+    ];
+  }
+
+  if (cartoStyle === 'voyager') {
+    return [
+      'https://a.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}@2x.png',
+      'https://b.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}@2x.png',
+      'https://c.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}@2x.png',
+    ];
+  }
+  return CARTO_TILES[theme];
+}
 
 export interface MapClientSummary {
   client: string;
@@ -432,6 +463,8 @@ export function buildCorridorPillarsGeoJson(
 export interface MapStyleInput {
   mapMode: MapMode;
   theme: ThemeMode;
+  cartoStyle?: CartoBasemapStyle;
+  cartoApiKey?: string;
   basemapGeoJson: FeatureCollection<Geometry, { layer?: string; name?: string }>;
   sensorsGeoJson: FeatureCollection<Point, SensorPointProperties>;
   corridorPolylinesGeoJson: FeatureCollection<LineString, CorridorLineProperties>;
@@ -443,6 +476,8 @@ export interface MapStyleInput {
 export function buildMapStyleSpec({
   mapMode,
   theme,
+  cartoStyle = 'auto',
+  cartoApiKey,
   basemapGeoJson,
   sensorsGeoJson,
   corridorPolylinesGeoJson,
@@ -543,7 +578,7 @@ export function buildMapStyleSpec({
   } else {
     sources['basemap-raster'] = {
       type: 'raster',
-      tiles: CARTO_TILES[theme],
+      tiles: getCartoRasterTiles(theme, cartoStyle, cartoApiKey),
       tileSize: 256,
       attribution: '© CARTO © OpenStreetMap contributors',
     };

@@ -374,3 +374,4 @@ export interface ProseAuditResult {
 
 export type ThemeMode = 'dark' | 'light';
 export type MapMode = 'online' | 'offline';
+export type CartoBasemapStyle = 'auto' | 'voyager';
