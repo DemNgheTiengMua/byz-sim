@@ -201,6 +201,7 @@ export function MapReplayView() {
       attributionControl: false,
       maxTileCacheSize: 512,
       maxTileCacheZoomLevels: 12,
+      maxZoom: 18.5,
       fadeDuration: 240,
     });
 
@@ -373,13 +374,34 @@ export function MapReplayView() {
     map.on('mouseenter', 'corridor-lines-core', () => setCursor('pointer'));
     map.on('mouseleave', 'corridor-lines-core', () => setCursor(''));
 
+    let recentTileErrors = 0;
+    let firstTileErrorAt = 0;
     map.on('error', (evt: ErrorEvent) => {
       if (latestRef.current.mapMode !== 'online') return;
-      const errEvt = evt as { sourceId?: string; tile?: unknown };
+      const errEvt = evt as {
+        sourceId?: string;
+        tile?: unknown;
+        error?: { status?: number };
+      };
       if (errEvt.sourceId === 'basemap-raster' || 'tile' in errEvt) {
-        latestRef.current.triggerAutoOfflineFallback(
-          'Online tiles unreachable: switched to Offline Vector mode',
-        );
+        // Ignore single 400/404 tile misses at extreme zoom levels (MapLibre overzooms from z=18)
+        const status = errEvt.error?.status;
+        if (status === 400 || status === 404) return;
+
+        const now = Date.now();
+        if (now - firstTileErrorAt > 5000) {
+          recentTileErrors = 0;
+          firstTileErrorAt = now;
+        }
+        recentTileErrors += 1;
+
+        const browserOffline = typeof navigator !== 'undefined' && navigator.onLine === false;
+        if (browserOffline || recentTileErrors >= 3) {
+          recentTileErrors = 0;
+          latestRef.current.triggerAutoOfflineFallback(
+            'Online tiles unreachable: switched to Offline Vector mode',
+          );
+        }
       }
     });
 

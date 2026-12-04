@@ -719,7 +719,7 @@ export function buildMapStyleSpec({
       tiles: getCartoRasterTiles(theme, cartoStyle, cartoApiKey),
       tileSize: 256,
       minzoom: 0,
-      maxzoom: 19,
+      maxzoom: 18,
       attribution: '© CARTO © OpenStreetMap contributors',
     };
     layers.push({

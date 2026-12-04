@@ -16,6 +16,7 @@ import type { ViewId } from "@/core/types";
 import { useBenchStore } from "@/store/useBenchStore";
 import { FaultLabView } from "@/views/FaultLabView";
 import { MapReplayView } from "@/views/MapReplayView";
+import { MatrixView } from "@/views/MatrixView";
 import { OnboardingGateView } from "@/views/OnboardingGateView";
 
 const VIEW_DESCRIPTIONS: Record<ViewId, string> = {
@@ -47,6 +48,10 @@ function ViewCanvasPlaceholder({ viewId }: { viewId: ViewId }) {
 
   if (viewId === "fault-lab") {
     return <FaultLabView />;
+  }
+
+  if (viewId === "matrix") {
+    return <MatrixView />;
   }
 
   return (
